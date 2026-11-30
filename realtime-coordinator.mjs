@@ -13,23 +13,24 @@ export async function createRealtimeTurnCoordinator({identityOwner,scope,send,is
  const live=()=>!detached&&isActive()&&same(scope,identityOwner.current());
  const mark=(turn,event)=>{const trace=timing.snapshot().find(t=>t.turnId===turn.id);if(trace)timing.mark({turnId:turn.id,generation:trace.generation,event});};
  const frame=(event)=>{if(!live())throw Error('Transport unavailable');send(event);};
- const responseRequest=turn=>{turn.expectedRequest='request-'+turn.id+'-'+(++turn.requests);turn.sentEvents.add(turn.expectedRequest);return {type:'response.create',event_id:turn.expectedRequest,response:{metadata:{james_turn_id:turn.id,james_request_id:turn.expectedRequest},...(!wantsAudio()?{output_modalities:['text']}:{})}};};
+ const responseRequest=turn=>{turn.expectedRequest='request-'+turn.id+'-'+(++turn.requests);turn.sentEvents.add(turn.expectedRequest);return {type:'response.create',event_id:turn.expectedRequest,response:{metadata:{james_turn_id:turn.id,james_request_id:turn.expectedRequest},...(!wantsAudio()?{output_modalities:['text']}:{}),...(turn.recipeInstructions?{conversation:'none',input:[],instructions:turn.recipeInstructions,tool_choice:'none'}:{})}};};
  function rejectPending(){const old=pending;pending=null;if(old){unschedule(old.timer);old.signal.removeEventListener('abort',old.abort);old.reject(Error('Turn interrupted'));}lastReply=null;playback=null;}
  function fail(code){interrupt();try{onFailure({code})}catch{}}
  function requireLive(){if(live())return true;if(!detached){detached=true;rejectPending();bridge.end();endTransport();}return false;}
- const bridge=createConversationBridge({identityOwner,navigate:(door,options)=>{const request=requestedNavigation;return navigate(request?.workspace||door,{...options,isCurrent:()=>options.isCurrent()&&(!request?.guard||request.guard())});},newId,timing,capacity,capabilities:{realtime:q=>{
+ const bridge=createConversationBridge({identityOwner,navigate:(door,options)=>{const request=requestedNavigation;return navigate(request?.workspace||door,{...options,isCurrent:()=>options.isCurrent()&&(!request?.guard||request.guard())});},newId,timing,capacity,capabilities:{realtime:q=>run(q),recipeOpening:q=>run(q,true)}});
+ function run(q,recipeOpening=false){
   if(!live()||pending||speechActive)throw Error('Transport unavailable');
   return new Promise((resolve,reject)=>{
-   const turn={id:q.turnId,origin:q.origin,signal:q.signal,isCurrent:q.isCurrent,resolve,reject,responseId:null,done:new Set(),responses:new Set(),continuation:false,continuationRequested:false,calls:new Set(),remainingCalls:new Set(),requests:0,sentEvents:new Set(['input-'+q.turnId])};
+   const turn={id:q.turnId,origin:q.origin,recipeInstructions:recipeOpening?q.text:null,signal:q.signal,isCurrent:q.isCurrent,resolve,reject,responseId:null,done:new Set(),responses:new Set(),continuation:false,continuationRequested:false,calls:new Set(),remainingCalls:new Set(),requests:0,sentEvents:new Set(['input-'+q.turnId])};
    turn.abort=()=>{if(pending===turn)rejectPending()};pending=turn;q.signal.addEventListener('abort',turn.abort,{once:true});
    try{
     if(q.signal.aborted)throw Error('Turn interrupted');
     turn.timer=schedule(()=>{if(pending===turn){fail('VOICE_TURN_TIMEOUT');}},90000);
-    if(q.origin==='typed')frame({type:'conversation.item.create',event_id:'input-'+q.turnId,item:{id:'item-'+q.turnId,type:'message',role:'user',content:[{type:'input_text',text:q.text}]}});
+    if(q.origin==='typed'&&!recipeOpening)frame({type:'conversation.item.create',event_id:'input-'+q.turnId,item:{id:'item-'+q.turnId,type:'message',role:'user',content:[{type:'input_text',text:q.text}]}});
     frame(responseRequest(turn));
    }catch{if(pending===turn)fail('VOICE_TRANSPORT_FAILED');}
   });
- }}});
+ }
  const ready=await bridge.verifyIdentity();
  if(ready.status!=='ready'||!live()){bridge.end();throw Error('Conversation identity unconfirmed');}
  bridge.attachVoice({subscribeTurn(fn){submitVoice=fn;return ()=>{submitVoice=null}},end(){if(!detached)endTransport()},interruptReply(){
@@ -80,6 +81,7 @@ export async function createRealtimeTurnCoordinator({identityOwner,scope,send,is
  }
  return Object.freeze({
   submitTyped:text=>typeof text==='string'&&text.trim()&&text.length<=8192?submit({origin:'typed',action:'realtime',text}):Promise.resolve({status:'invalid'}),
+  speakRecipeOpening:text=>typeof text==='string'&&text.trim()&&text.length<=8192?submit({origin:'typed',action:'recipeOpening',text}):Promise.resolve({status:'invalid'}),
   receive,
   toolOutput(output){if(!live()||!pending?.continuation||!pending.isCurrent()||output?.type!=='conversation.item.create'||output.item?.type!=='function_call_output'||!pending.remainingCalls.has(output.item.call_id)||typeof output.item.output!=='string'||output.item.output.length>65536)return false;try{frame(output);pending.remainingCalls.delete(output.item.call_id);return true}catch{interrupt();return false}},
   continueResponse(){if(!live()||!pending?.continuation||pending.continuationRequested||pending.remainingCalls.size||!pending.isCurrent())return false;try{pending.continuationRequested=true;frame(responseRequest(pending));return true}catch{interrupt();return false}},

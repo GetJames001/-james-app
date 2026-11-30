@@ -4,11 +4,12 @@ const fs=require('node:fs');
 const path=require('node:path');
 const {setTimeout:delay}=require('node:timers/promises');
 
-for(const scenario of ['ready','overlap','navigate away','close voice'])
+for(const scenario of ['cold','ready','overlap','navigate away','close voice','leave before connection'])
 test('Cook with James: '+scenario,{timeout:12000},async()=>{
  const root=path.join(__dirname,'..');
  const surface=new EventTarget();
  globalThis.window=globalThis;
+ globalThis.location=new URL("https://james.example.test/");
  globalThis.addEventListener=surface.addEventListener.bind(surface);
  globalThis.dispatchEvent=surface.dispatchEvent.bind(surface);
  const storage=()=>{const m=new Map();return {getItem:key=>m.get(key)??null,setItem:(key,value)=>m.set(key,String(value))};};
@@ -21,17 +22,20 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
   get value(){return this._value??this.options[0]?.value;}
   set value(value){this._value=value;}
   setAttribute(){} querySelector(){return new Element();} querySelectorAll(){return [];}
-  closest(){return this;} showModal(){this.open=true;} close(){this.open=false;} pause(){}
+  closest(){return this;} after(){} focus(){} showModal(){this.open=true;} close(){this.open=false;} pause(){}
   get parentElement(){return this;}
  }
  const nodes=new Map();
  globalThis.document=new EventTarget();
- Object.assign(document,{hidden:false,createElement:tag=>new Element(tag),getElementById(id){if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);},querySelector:()=>null,querySelectorAll:()=>[]});
+ Object.assign(document,{hidden:false,createElement:tag=>new Element(tag),getElementById(id){if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);},querySelector:sel=>sel==='.page.active'&&screen==='recipes'?Object.assign(new Element(),{id:'recipes'}):null,querySelectorAll:()=>[]});
  document.body=new Element();
  require('../recipe-guide.js');require('../voice-session.js');
  const mountMagazine=new Function(fs.readFileSync(path.join(root,'magazine.js'),'utf8')+'\nreturn mountMagazine;')();
  const scope={accountId:'fixture',conversationId:'fixture-cook',generation:1};
  const frames=[];let peers=0,stops=0,screen='lifestyle',channel;
+ const recipe={title:'Publisher Gumbo Fixture',url:'https://mycoffeehasbutter.com/cajun-chicken-and-sausage-gumbo/',publisher:'Fixture publisher',ingredients:['6 cups chicken broth'],steps:['Brown the sausage and set it aside.','Cook the vegetables and garlic.']};
+ const priorFetch=globalThis.fetch;
+ globalThis.fetch=async()=>({ok:true,json:async()=>({})});
  class Peer{
   constructor(){peers++;}
   createDataChannel(){return channel={readyState:'open',ordered:true,maxRetransmits:null,maxPacketLifeTime:null,send:raw=>frames.push(JSON.parse(raw)),close(){}};}
@@ -54,13 +58,15 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
   return JSON.parse((await until(()=>frames.find(e=>e.item?.call_id===id))).item.output);
  }
  try{
-  mountMagazine({list:async()=>[],read:async()=>null,save:async()=>{}});
-  await voice.start();
-  emit({type:'session.created',session:{audio:{input:{turn_detection:null}}}});
+  mountMagazine({list:async()=>({files:[{name:'gumbo.james-recipe.json',id:'fixture'}]}),read:async()=>({text:async()=>JSON.stringify(recipe)}),save:async()=>{}});
+  const cold=['cold','leave before connection'].includes(scenario);
+  const ready=()=>emit({type:'session.created',session:{audio:{input:{turn_detection:null}}}});
+  if(!cold){await voice.start();ready();}
   screen='recipes';dispatchEvent(new Event('james:page-changed'));
+  await until(()=>document.getElementById('bookPage').children[0]?.textContent===recipe.title);
   const talk=document.body.children[0].children.find(e=>e.className==='james-hold-to-talk');
   const key=kind=>Object.assign(new Event(kind,{cancelable:true}),{key:' ',repeat:false});
-  const overlapping=scenario!=='ready';
+  const overlapping=['overlap','navigate away','close voice'].includes(scenario);
   if(overlapping){
    talk.dispatchEvent(key('keydown'));
    emit({type:'input_audio_buffer.cleared',event_id:'clear-navigation'});
@@ -72,7 +78,17 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
   assert.equal(document.getElementById('cookReader').open,true);
   document.getElementById('cookWithJames').onclick();
   assert.equal(document.getElementById('cookReader').open,false);
-  const requestedCook=()=>frames.some(f=>f.item?.content?.[0]?.text?.includes('selected saved cookbook recipe'));
+  const requestedCook=()=>responses().find(f=>f.response.conversation==='none');
+  if(cold){
+   await until(()=>channel?.onmessage);
+   assert.equal(responses().length,0,'wait for the voice channel and muted start');
+   if(scenario==='leave before connection'){
+    screen='lifestyle';dispatchEvent(new Event('james:page-changed'));
+    ready();await delay(40);assert.equal(responses().length,0);
+    return;
+   }
+   ready();
+  }
   if(overlapping){
    assert.equal(responses().length,0);
    if(scenario==='navigate away'){
@@ -86,23 +102,35 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
    emit({type:'input_audio_buffer.committed',item_id:'nav-turn'});
    if(scenario==='navigate away'){
     await until(()=>responses().length===1);
-    assert.equal(requestedCook(),false);
+    assert.equal(requestedCook(),undefined);
     assert.equal(track.enabled,false);
     return;
    }
    if(scenario==='close voice'){
-    assert.equal(requestedCook(),false);
+    assert.equal(requestedCook(),undefined);
     assert.equal(responses().length,0);
     assert.equal(track.enabled,false);
     assert.equal(stops,1);
     return;
    }
   }
-  await until(requestedCook);
+  const opening=await until(requestedCook);
   assert.equal(responses().length,1,'only the explicitly requested Cook turn should answer');
-  assert.ok(frames.some(f=>f.item?.content?.[0]?.text?.includes('selected saved cookbook recipe')));
-  const first=await recipeTool('start','recipe-start');
-  assert.equal(first.step,1);assert.match(first.instruction,/whisk oil and flour/);
+  assert.equal(opening.response.tool_choice,'none');
+  assert.deepEqual(opening.response.input,[]);
+  assert.ok(opening.response.instructions.includes(recipe.title));
+  assert.ok(opening.response.instructions.includes(recipe.steps[0]));
+  assert.ok(!opening.response.instructions.includes(recipe.steps[1]));
+  assert.equal(frames.filter(f=>f.item?.role==='user').length,0);
+  assert.equal(track.enabled,false);
+  const first=jamesRecipes.read('current');
+  assert.equal(first.step,1);assert.equal(first.instruction,recipe.steps[0]);
+  emit({type:'response.created',response:{id:'cook-opening',metadata:opening.response.metadata}});
+  emit({type:'output_audio_buffer.started',response_id:'cook-opening'});
+  await until(()=>voice.diagnostics().phase==='speaking');
+  emit({type:'response.done',response:{id:'cook-opening',status:'completed',output:[]}});
+  emit({type:'output_audio_buffer.stopped',response_id:'cook-opening'});
+  await until(()=>voice.diagnostics().phase==='muted');
   async function holdAndCommit(id,wait){
    const key=kind=>Object.assign(new Event(kind,{cancelable:true}),{key:' ',repeat:false});
    talk.dispatchEvent(key('keydown'));
@@ -125,6 +153,6 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
   const next=await recipeTool('next','recipe-next');
   assert.equal(next.step,2);assert.notEqual(next.instruction,first.instruction);
   assert.deepEqual({peers,stops,enabled:track.enabled,commits:frames.filter(f=>f.type==='input_audio_buffer.commit').length},{peers:1,stops:0,enabled:false,commits:overlapping?3:2});
- }finally{voice.close();}
+ }finally{voice.close();globalThis.fetch=priorFetch;}
  assert.equal(stops,1);
 });

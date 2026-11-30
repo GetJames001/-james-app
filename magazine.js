@@ -161,8 +161,7 @@ function mountMagazine({list,read,save}){
   if(!cookingSelection.choose(pages[current]))return;
   const revision=cookingSelection.read().revision;
   reader.close();void window.jamesVoice?.start({
-   prompt:'Walk me through the selected saved cookbook recipe. Use read_recipe start and read just the first step, then wait for me.',
-   isCookSelectionCurrent:()=>cookingSelection.read()?.revision===revision
+   cookStart:()=>cookingSelection.read()?.revision===revision?window.jamesRecipes.read('start'):null
   });
  };
  el('cookClose').onclick=()=>reader.close();
