@@ -34,6 +34,7 @@
    const revision=JSON.stringify([selection?.revision??null,recipe]);
    if(revision!==key){key=revision;step=-1;}
    const base={title:recipe.title,source:recipe.url,publisher:recipe.publisher,totalSteps:recipe.steps.length};
+   if(action==='prepare'){step=-1;return {...base,status:'not_started'};}
    if(action==='ingredients')return {...base,status:'ready',ingredients:[...recipe.ingredients]};
    if(action==='current')return {...base,status:step<0?'not_started':'ready',step:step+1,instruction:step<0?null:recipe.steps[step]};
    if(action==='start')step=0;

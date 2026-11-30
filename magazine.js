@@ -163,7 +163,7 @@ function mountMagazine({list,read,save}){
   const voice=window.jamesVoice;
   voice?.setPanelHost(el('cookVoiceControls'));
   void voice?.start({
-   cookStart:()=>reader.open&&cookingSelection.read()?.revision===revision?window.jamesRecipes.read('start'):null
+   cookStart:()=>reader.open&&cookingSelection.read()?.revision===revision?window.jamesRecipes.read('prepare'):null
   });
  };
  el('cookClose').onclick=()=>reader.close();

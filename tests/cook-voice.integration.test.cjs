@@ -124,12 +124,11 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
   assert.equal(opening.response.tool_choice,'none');
   assert.deepEqual(opening.response.input,[]);
   assert.ok(opening.response.instructions.includes(recipe.title));
-  assert.ok(opening.response.instructions.includes(recipe.steps[0]));
+  assert.ok(!opening.response.instructions.includes(recipe.steps[0]));
   assert.ok(!opening.response.instructions.includes(recipe.steps[1]));
   assert.equal(frames.filter(f=>f.item?.role==='user').length,0);
   assert.equal(track.enabled,false);
-  const first=jamesRecipes.read('current');
-  assert.equal(first.step,1);assert.equal(first.instruction,recipe.steps[0]);
+  assert.equal(jamesRecipes.read('current').status,'not_started');
   emit({type:'response.created',response:{id:'cook-opening',metadata:opening.response.metadata}});
   emit({type:'output_audio_buffer.started',response_id:'cook-opening'});
   await until(()=>voice.diagnostics().phase==='speaking');
@@ -151,13 +150,16 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
    emit({type:'input_audio_buffer.committed',item_id:id});
    await until(()=>responses().length===before+1);
   }
-  await holdAndCommit('repeat-turn',scenario==='ready'?3000:100);
+  await holdAndCommit('ready-to-cook',scenario==='ready'?3000:100);
+  const first=await recipeTool('start','recipe-start');
+  assert.equal(first.step,1);assert.equal(first.instruction,recipe.steps[0]);
+  await holdAndCommit('repeat-turn',100);
   const repeated=await recipeTool('repeat','recipe-repeat');
   assert.equal(repeated.step,1);assert.equal(repeated.instruction,first.instruction);
   await holdAndCommit('next-turn',100);
   const next=await recipeTool('next','recipe-next');
   assert.equal(next.step,2);assert.notEqual(next.instruction,first.instruction);
-  assert.deepEqual({peers,stops,enabled:track.enabled,commits:frames.filter(f=>f.type==='input_audio_buffer.commit').length},{peers:1,stops:0,enabled:false,commits:overlapping?3:2});
+  assert.deepEqual({peers,stops,enabled:track.enabled,commits:frames.filter(f=>f.type==='input_audio_buffer.commit').length},{peers:1,stops:0,enabled:false,commits:overlapping?4:3});
   assert.equal(reader.open,true);
   document.getElementById('cookClose').onclick();
   assert.equal(reader.open,false);
