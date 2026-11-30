@@ -198,7 +198,7 @@
   const defaultCloseMessage='Voice is off. Tap James to talk again. Your conversation is retained.';
   // Keep only transport metadata after cleanup so a failed device test remains diagnosable.
   // Never retain audio, transcripts, account IDs or device labels here.
-  function diagnostic(s){return {build:'voice-check-7',active:!!s,phase:s?.phase||'idle',speechDetected:s?.heardSpeech===true,providerEvents:{...(s?.providerEvents||{})},inputTranscription:s?.inputTranscription||null,audioPackets:s?.audioPackets??null,inputProgress:s?.inputProgress||null,providerVad:s?.providerVad||null,lastResearchDurationMs:s?.lastResearchDurationMs??null,connectionState:s?.pc?.connectionState||null,channelState:s?.channel?.readyState||null,microphone:s?.stream?.getAudioTracks().map(track=>({state:track.readyState||'unknown',enabled:track.enabled,muted:track.muted===true}))||[]};}
+  function diagnostic(s){return {build:'cook-voice-8',active:!!s,phase:s?.phase||'idle',speechDetected:s?.heardSpeech===true,providerEvents:{...(s?.providerEvents||{})},inputTranscription:s?.inputTranscription||null,audioPackets:s?.audioPackets??null,inputProgress:s?.inputProgress||null,providerVad:s?.providerVad||null,lastResearchDurationMs:s?.lastResearchDurationMs??null,connectionState:s?.pc?.connectionState||null,channelState:s?.channel?.readyState||null,microphone:s?.stream?.getAudioTracks().map(track=>({state:track.readyState||'unknown',enabled:track.enabled,muted:track.muted===true}))||[]};}
   function close(message=defaultCloseMessage){
    const s=session;if(s)lastDiagnostic={...diagnostic(s),active:false,closedAt:new Date().toISOString(),reason:message};session=null;hold=null;talk.hidden=true;mute.hidden=false;refreshTalk(null);++serial;
    if(s){s.closed=true;s.manual?.close();s.speech?.cancel();s.coordinator?.detach();s.controller.abort();clearTimeout(s.timer);clearTimeout(s.startup);clearTimeout(s.vadConfirmation);clearTimeout(s.maximum);clearTimeout(s.linkTimer);clearInterval(s.check);clearInterval(s.inputCheck);s.stream?.getTracks().forEach(track=>track.stop());s.channel?.close();s.pc?.close();s.audio.pause();s.audio.srcObject=null;s.releaseAudioSession?.();ui.detachVoice?.(s.adapter);}
@@ -210,13 +210,18 @@
    if(!current(s)||!s.ready||s.checkingInput)return;
    const tracks=s.stream.getAudioTracks();
    if(!tracks.length||tracks.every(t=>t.readyState==='ended'))return close('The microphone stopped. Tap James to reconnect.');
-   if(!tracks.some(t=>t.enabled)||s.phase!=='listening')return;
+   if(!tracks.some(t=>t.enabled)||s.phase!=='listening'){s.stalledSince=null;return;}
    s.checkingInput=true;
    try{
     const stats=await s.pc.getStats?.();if(!current(s))return;
     sampleInputMetadata(s,stats);const packets=s.audioPackets;connectionReport.textContent=JSON.stringify(diagnostic(s),null,2);
     // After speech onset retain diagnostics only: a transient device mute is not
     // evidence that a completed turn failed, and RTP counts are cumulative.
+    const stalled=tracks.every(t=>t.muted)||(s.inputProgress.captureSecondsDelta===0&&s.inputProgress.packetDelta===0);
+    if(stalled){
+     s.stalledSince??=Date.now();
+     if(Date.now()-s.stalledSince>=10000)return close('Microphone audio stopped reaching James. Tap Reconnect to James to restart voice.');
+    }else{s.stalledSince=null;}
     if(s.heardSpeech)return;
     if(Date.now()-s.readyAt<20000)return;
     if(tracks.every(t=>t.muted)||packets===0)return close('The microphone is open but no audio is reaching James. Check this browser’s microphone permission, then tap James to reconnect.');

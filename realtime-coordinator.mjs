@@ -13,7 +13,7 @@ export async function createRealtimeTurnCoordinator({identityOwner,scope,send,is
  const live=()=>!detached&&isActive()&&same(scope,identityOwner.current());
  const mark=(turn,event)=>{const trace=timing.snapshot().find(t=>t.turnId===turn.id);if(trace)timing.mark({turnId:turn.id,generation:trace.generation,event});};
  const frame=(event)=>{if(!live())throw Error('Transport unavailable');send(event);};
- const responseRequest=turn=>{turn.expectedRequest='request-'+turn.id+'-'+(++turn.requests);turn.sentEvents.add(turn.expectedRequest);return {type:'response.create',event_id:turn.expectedRequest,response:{metadata:{james_turn_id:turn.id,james_request_id:turn.expectedRequest},...(!wantsAudio()?{output_modalities:['text']}:{}),...(turn.recipeInstructions?{conversation:'none',input:[],instructions:turn.recipeInstructions,tool_choice:'none'}:{})}};};
+ const responseRequest=turn=>{turn.expectedRequest='request-'+turn.id+'-'+(++turn.requests);turn.sentEvents.add(turn.expectedRequest);return {type:'response.create',event_id:turn.expectedRequest,response:{metadata:{james_turn_id:turn.id,james_request_id:turn.expectedRequest},...(!wantsAudio()?{output_modalities:['text']}:{}),...(turn.recipeInstructions?{instructions:turn.recipeInstructions,tool_choice:'none'}:{})}};};
  function rejectPending(){const old=pending;pending=null;if(old){unschedule(old.timer);old.signal.removeEventListener('abort',old.abort);old.reject(Error('Turn interrupted'));}lastReply=null;playback=null;}
  function fail(code){interrupt();try{onFailure({code})}catch{}}
  function requireLive(){if(live())return true;if(!detached){detached=true;rejectPending();bridge.end();endTransport();}return false;}

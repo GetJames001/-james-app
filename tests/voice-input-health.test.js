@@ -13,6 +13,10 @@ function fixture({heardSpeech=true,packets=120,muted=false,ended=false}={}){
 test('RTP diagnostics continue after speech_started without claiming no speech was detected',async()=>{const f=fixture();await f.run();assert.equal(f.session.audioPackets,120);assert.equal(JSON.parse(f.report.textContent).speechDetected,true);assert.deepEqual(f.messages,[]);});
 test('transient muted input after speech_started does not close an established session',async()=>{const f=fixture({muted:true});await f.run();assert.deepEqual(f.messages,[]);assert.equal(f.session.audioPackets,120);});
 test('before first speech the original no-input check is retained',async()=>{const f=fixture({heardSpeech:false,muted:true});await f.run();assert.match(f.messages[0],/no audio is reaching/);});
+test('persistent device mute after earlier speech reports a stalled microphone',async()=>{
+ const f=fixture({muted:true});await f.run();f.session.stalledSince=Date.now()-11000;await f.run();
+ assert.match(f.messages[0],/audio stopped reaching James/);
+});
 test('ended input after speech_started is reported without requesting a reply',async()=>{const f=fixture({ended:true});await f.run();assert.match(f.messages[0],/microphone stopped/);});
 test('no speech guidance is retained only for sessions without speech',async()=>{const f=fixture({heardSpeech:false});await f.run();assert.match(f.messages[0],/has not detected speech/);});
 

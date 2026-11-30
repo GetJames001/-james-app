@@ -82,7 +82,7 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
  assert.equal(reader.open,true);
  assert.ok(controls.children.some(panel=>panel.children.includes(talk)),'voice controls must be inside the open recipe dialog');
  assert.equal(document.getElementById('bookPage').children[0]?.textContent,recipe.title);
-  const requestedCook=()=>responses().find(f=>f.response.conversation==='none');
+  const requestedCook=()=>responses().find(f=>f.response.tool_choice==='none');
   if(cold){
    await until(()=>channel?.onmessage);
    assert.equal(responses().length,0,'wait for the voice channel and muted start');
@@ -122,7 +122,8 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
   const opening=await until(requestedCook);
   assert.equal(responses().length,1,'only the explicitly requested Cook turn should answer');
   assert.equal(opening.response.tool_choice,'none');
-  assert.deepEqual(opening.response.input,[]);
+  assert.equal(opening.response.conversation,undefined,'keep the spoken invitation in the ongoing conversation');
+  assert.equal(opening.response.input,undefined);
   assert.ok(opening.response.instructions.includes(recipe.title));
   assert.ok(!opening.response.instructions.includes(recipe.steps[0]));
   assert.ok(!opening.response.instructions.includes(recipe.steps[1]));
