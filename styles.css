@@ -1378,6 +1378,8 @@ html[data-theme=light] .james-shell .intel-strip>.briefing-wardrobe{background:#
 #cookReader {box-sizing:border-box;background:#101c2b;color:#fff4dd;border:1px solid #907951;border-radius:10px;padding:clamp(12px,2vw,28px);width:min(900px,96vw);max-height:94dvh;overflow:auto}
 #cookReader.fit {width:min(1440px,98vw);max-width:98vw;max-height:98dvh}
 #cookReader::backdrop {background:#02080fec}
+#cookVoiceControls .james-voice-panel:not([hidden]){position:static;width:auto;max-height:28dvh;box-shadow:none;margin:0 0 .8rem;padding:.6rem .8rem}
+#cookVoiceControls .james-voice-status{margin:0}
 .cook-toolbar {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;margin-bottom:1rem}
 .cook-toolbar strong {font:1.45rem Georgia,serif}.cook-toolbar div {display:flex;gap:.4rem}
 #cookReader .mag-book {perspective:1200px;touch-action:pan-y pinch-zoom}

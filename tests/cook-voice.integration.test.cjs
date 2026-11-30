@@ -17,17 +17,17 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
  localStorage.setItem('james:voice-input-mode:v1','quiet');
  class Element extends EventTarget{
   constructor(tag='div'){super();this.tag=tag;this.dataset={};this.style={setProperty(){}};this.ownerDocument=globalThis.document;this.children=[];this.classList={add(){},remove(){},toggle(){},contains(){return false;}};}
-  append(...nodes){this.children.push(...nodes);} replaceChildren(...nodes){this.children=nodes;}
+  append(...nodes){for(const node of nodes){if(node.parent)node.parent.children=node.parent.children.filter(child=>child!==node);node.parent=this;this.children.push(node);}} replaceChildren(...nodes){this.children=[];this.append(...nodes);}
   get options(){return this.children;}
   get value(){return this._value??this.options[0]?.value;}
   set value(value){this._value=value;}
   setAttribute(){} querySelector(){return new Element();} querySelectorAll(){return [];}
-  closest(){return this;} after(){} focus(){} showModal(){this.open=true;} close(){this.open=false;} pause(){}
-  get parentElement(){return this;}
+  closest(){return this;} after(){} focus(){} showModal(){this.open=true;} close(){this.open=false;this.dispatchEvent(new Event('close'));} pause(){}
+  get parentElement(){return this.parent||this;}
  }
  const nodes=new Map();
  globalThis.document=new EventTarget();
- Object.assign(document,{hidden:false,createElement:tag=>new Element(tag),getElementById(id){if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);},querySelector:sel=>sel==='.page.active'&&screen==='recipes'?Object.assign(new Element(),{id:'recipes'}):null,querySelectorAll:()=>[]});
+ Object.assign(document,{hidden:false,createElement:tag=>new Element(tag),getElementById(id){if(!nodes.has(id))nodes.set(id,new Element());return nodes.get(id);},querySelector:sel=>sel==='.page.active'?Object.assign(new Element(),{id:screen}):null,querySelectorAll:()=>[]});
  document.body=new Element();
  require('../recipe-guide.js');require('../voice-session.js');
  const mountMagazine=new Function(fs.readFileSync(path.join(root,'magazine.js'),'utf8')+'\nreturn mountMagazine;')();
@@ -77,7 +77,11 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
   document.getElementById('cookbookCover').onclick();
   assert.equal(document.getElementById('cookReader').open,true);
   document.getElementById('cookWithJames').onclick();
-  assert.equal(document.getElementById('cookReader').open,false);
+  const reader=document.getElementById('cookReader');
+ const controls=document.getElementById('cookVoiceControls');
+ assert.equal(reader.open,true);
+ assert.ok(controls.children.some(panel=>panel.children.includes(talk)),'voice controls must be inside the open recipe dialog');
+ assert.equal(document.getElementById('bookPage').children[0]?.textContent,recipe.title);
   const requestedCook=()=>responses().find(f=>f.response.conversation==='none');
   if(cold){
    await until(()=>channel?.onmessage);
@@ -85,6 +89,7 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
    if(scenario==='leave before connection'){
     screen='lifestyle';dispatchEvent(new Event('james:page-changed'));
     ready();await delay(40);assert.equal(responses().length,0);
+    assert.equal(reader.open,false);assert.equal(controls.children.length,0);
     return;
    }
    ready();
@@ -153,6 +158,11 @@ test('Cook with James: '+scenario,{timeout:12000},async()=>{
   const next=await recipeTool('next','recipe-next');
   assert.equal(next.step,2);assert.notEqual(next.instruction,first.instruction);
   assert.deepEqual({peers,stops,enabled:track.enabled,commits:frames.filter(f=>f.type==='input_audio_buffer.commit').length},{peers:1,stops:0,enabled:false,commits:overlapping?3:2});
+  assert.equal(reader.open,true);
+  document.getElementById('cookClose').onclick();
+  assert.equal(reader.open,false);
+  assert.equal(controls.children.length,0);
+  assert.equal(voice.active(),true,'closing the recipe does not reconnect voice');
  }finally{voice.close();globalThis.fetch=priorFetch;}
  assert.equal(stops,1);
 });

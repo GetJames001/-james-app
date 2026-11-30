@@ -160,11 +160,14 @@ function mountMagazine({list,read,save}){
  el('cookWithJames').onclick=()=>{
   if(!cookingSelection.choose(pages[current]))return;
   const revision=cookingSelection.read().revision;
-  reader.close();void window.jamesVoice?.start({
-   cookStart:()=>cookingSelection.read()?.revision===revision?window.jamesRecipes.read('start'):null
+  const voice=window.jamesVoice;
+  voice?.setPanelHost(el('cookVoiceControls'));
+  void voice?.start({
+   cookStart:()=>reader.open&&cookingSelection.read()?.revision===revision?window.jamesRecipes.read('start'):null
   });
  };
  el('cookClose').onclick=()=>reader.close();
+ reader.addEventListener('close',()=>{if(!reader.open)window.jamesVoice?.setPanelHost(null);});
  el('cookFit').onclick=()=>{
   const fit=reader.classList.toggle('fit');el('cookFit').textContent=fit?'Normal size':'Fit to screen';
   el('cookFit').setAttribute('aria-pressed',String(fit));
@@ -455,6 +458,7 @@ function mountMagazine({list,read,save}){
   screen.querySelectorAll('[data-feed]').forEach(refreshFeed);
   if(screen.id==='workout-detail')showWorkoutDetail();else stopTimer();
   if(screen.id==='garage')void showServices();
+  if(screen.id!=='recipes'&&reader.open)reader.close();
   if(screen.id==='recipes'){
    void loadBook().then(loadDiscover);
    if(localStorage.getItem('jamesRecipeBoardEnabled')==='1' && !boardFrame && !boardPopup && Date.now()-lastScan>900000)boardScan(false);
