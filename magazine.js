@@ -159,7 +159,11 @@ function mountMagazine({list,read,save}){
  window.jamesRecipes=window.JamesRecipeGuide.create(()=>cookingSelection.read());
  el('cookWithJames').onclick=()=>{
   if(!cookingSelection.choose(pages[current]))return;
-  reader.close();void window.jamesVoice?.start({prompt:'Walk me through the selected saved cookbook recipe. Use read_recipe start and read just the first step, then wait for me.'});
+  const revision=cookingSelection.read().revision;
+  reader.close();void window.jamesVoice?.start({
+   prompt:'Walk me through the selected saved cookbook recipe. Use read_recipe start and read just the first step, then wait for me.',
+   isCookSelectionCurrent:()=>cookingSelection.read()?.revision===revision
+  });
  };
  el('cookClose').onclick=()=>reader.close();
  el('cookFit').onclick=()=>{
@@ -462,3 +466,4 @@ function mountMagazine({list,read,save}){
  window.addEventListener('james:page-changed',openMagazine);
  window.addEventListener('james:calendar-updated',()=>{if(el('fitness').classList.contains('active'))showHealth();});
 }
+

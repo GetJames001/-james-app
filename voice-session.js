@@ -289,6 +289,12 @@
      if(e.type!=='input_audio_buffer.committed')return;
      if(!accepted||s.manualCommitted!==e.item_id)return;
      s.manualCommitted=null;
+     const queued=s.afterHeldTurn;s.afterHeldTurn=null;
+     if(queued?.isCurrent()){
+      // The newer, explicit Cook request supersedes the acknowledged input.
+      // No second spoken response, second tap, or automatic microphone reopen.
+      stopReply();void s.coordinator.submitTyped(queued.prompt);return;
+     }
      context(s);state('thinking','James is thinking…');
     }
    }
@@ -350,7 +356,15 @@
      close();return;
     }
     if(!session.ready){session.initialPrompt=prompt;return;}
-    cancelHold();if(session.manual?.state()==='committing')return;stopReply();void session.coordinator.submitTyped(prompt);return;
+    cancelHold();
+    if(session.manual?.state()==='committing'){
+     if(typeof options.isCookSelectionCurrent==='function'){
+      session.afterHeldTurn={prompt,isCurrent:options.isCookSelectionCurrent};
+      state('thinking','Finishing your previous turn before starting the recipe…');
+     }
+     return;
+    }
+    stopReply();void session.coordinator.submitTyped(prompt);return;
    }
    launchTalk.hidden=true;connectionDetails.hidden=false;connectionDetails.open=false;connectionReport.textContent='Waiting for microphone and connection…';panel.hidden=false;mute.disabled=interrupt.disabled=false;mute.textContent='Mute microphone';mute.setAttribute('aria-pressed','false');stop.textContent='Close voice';transcript.textContent='';
    if(!media?.getUserMedia||!Peer){close('Live voice is unavailable in this browser. You can still type to James.');return;}
@@ -439,7 +453,7 @@
   orb.onclick=start;if(button)button.onclick=start;
   mute.onclick=()=>{const s=session;if(!s||s.inputMode==='quiet'||!s.stream)return;const muted=s.stream.getAudioTracks().some(t=>t.enabled);s.stream.getAudioTracks().forEach(t=>{t.enabled=!muted;});mute.textContent=muted?'Unmute microphone':'Mute microphone';mute.setAttribute('aria-pressed',String(muted));const phase=s.phase==='muted'?'listening':s.phase||'listening';state(phase,muted?'Microphone muted':phase==='speaking'?'James is speaking — you can interrupt.':phase==='thinking'?'James is thinking…':'Listening');};
   interrupt.onclick=()=>{cancelHold();stopReply();};stop.onclick=()=>{if(session)close();else panel.hidden=true;};
-  root.addEventListener('james:page-changed',()=>{if(session)context(session);});
+  root.addEventListener('james:page-changed',()=>{if(session){if(ui.context().page!=='recipes')session.afterHeldTurn=null;context(session);}});
   root.addEventListener('james:typed-turn',e=>{const s=session;if(!s)return;cancelHold();stopReply();send(s,{type:'conversation.item.create',item:{type:'message',role:'system',content:[{type:'input_text',text:'Shared-conversation update; context only, do not reply:\n'+JSON.stringify(e.detail).slice(0,6000)}]}});});
   root.addEventListener('james-conversation-ended',()=>close('Conversation ended.'));
   root.addEventListener('pagehide',()=>close());
@@ -448,4 +462,5 @@
  }
  root.JamesVoiceSession={acquireDuplexAudioSession,noteInputTranscriptionFailure,sampleInputMetadata,mount,createMorningOutfitOffer,createArcherPlayback};
 })(typeof window==='undefined'?globalThis:window);
+
 

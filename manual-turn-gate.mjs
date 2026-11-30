@@ -4,7 +4,9 @@
 export function createManualTurnGate({
   setMic, send, onCommitted, onFailure = () => {},
   now = () => performance.now(), arm = setTimeout, disarm = clearTimeout,
-  clearMs = 1000, commitMs = 2000, minHoldMs = 350, maxHoldMs = 20000,
+  // Give a slow mobile connection time to acknowledge the sent turn.
+  // The track is already off while waiting; never resubmit recorded audio.
+  clearMs = 1000, commitMs = 5000, minHoldMs = 350, maxHoldMs = 20000,
 } = {}) {
   if (![setMic, send, onCommitted, onFailure, now, arm, disarm].every(x=>typeof x==='function') ||
       ![clearMs,commitMs,minHoldMs,maxHoldMs].every(x=>Number.isInteger(x)&&x>0) || maxHoldMs<=minHoldMs)
