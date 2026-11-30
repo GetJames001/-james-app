@@ -701,9 +701,9 @@ async function navigateJamesDoor(door,{isCurrent=()=>true}={}){
 window.jamesPageNow=pageNow;
 function openWardrobe(){
   // Keep the return page in this tab; Wardrobe is a separate app, not a popup.
-  pageNow('lifestyle');
+  const returnPage = document.querySelector('.page.active')?.id === 'briefing' ? 'briefing' : 'lifestyle';
   const destination = new URL('https://aaru-working-review.aglow-ox-8353.chatgpt.site/wardrobe');
-  destination.searchParams.set('returnTo', new URL('/#lifestyle', window.location.origin).href);
+  destination.searchParams.set('returnTo', new URL('/#' + returnPage, window.location.origin).href);
   window.location.assign(destination.href);
 }
 function pageNow(id){
@@ -784,8 +784,8 @@ function intro(){
     let savedPage = 'briefing';
     try { savedPage = sessionStorage.getItem('jamesCurrentPage') || 'briefing'; } catch (_) {}
     if (savedPage === 'wardrobe') savedPage = 'lifestyle';
-    if (window.location.hash === '#lifestyle') {
-      savedPage = 'lifestyle';
+    if (['#briefing', '#lifestyle'].includes(window.location.hash)) {
+      savedPage = window.location.hash.slice(1);
       history.replaceState(history.state, '', window.location.pathname + window.location.search);
     }
     if (!document.getElementById(savedPage)?.classList.contains('page')) savedPage = 'briefing';
