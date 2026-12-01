@@ -925,6 +925,14 @@ function applyGoogleEvents(data) {
   const dayLabel=displayedCalendarDate;
   calendarStatus(calendarSyncState.complete ? `Updated ${timestamp}. Showing ${dayLabel}; selected Google calendars read successfully.` : `Incomplete coverage at ${timestamp}. Showing available and previously received events for ${dayLabel}; some source events may be missing or stale.`);
 }
+async function refreshAppointmentSources() {
+  const [google] = await Promise.allSettled([
+    JamesCalendarSync.readCalendar(fetch),
+    refreshHotmailCalendar()
+  ]);
+  if (google.status === 'fulfilled') applyGoogleEvents(google.value);
+  else googleEventsFailed(google.reason);
+}
 function calendarFailureDetail(error) {
   const stages={CONNECTION_STORE:'Could not read the saved Calendar connection.',TOKEN_REFRESH:'Google authorization could not be refreshed.',CALENDAR_LIST:'Could not retrieve the list of calendars.',EVENT_READ:'Could not retrieve calendar events.'};
   const stage=error?.calendarCode==='GOOGLE_CALENDAR_READ_FAILED'?stages[error.calendarStage]:null;
@@ -1616,7 +1624,7 @@ if (personalMailDetailBack) {
     const selected=JamesCalendarSync.eventsForDay(liveEvents,day),rows=[...selected.timed.map(row=>row[5]),...selected.allDay];
     return {date,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,google:{...calendarSyncState},hotmail:$('#hotmailCalendarStatus')?.textContent||'Not checked',events:rows.slice(0,50).map(e=>({title:String(e.title||'').slice(0,200),start:e.start,end:e.end,location:String(e.location||'').slice(0,300),allDay:e.allDay})),truncated:rows.length>50,totalAvailable:rows.length};
   };
-  window.jamesAppointments=window.JamesAppointments.mount({onCreated:async()=>{try{applyGoogleEvents(await JamesCalendarSync.readCalendar(fetch));await refreshHotmailCalendar();}catch{calendarSyncState.state=calendarSyncState.hasData?'stale':'unavailable';}}});
+  window.jamesAppointments=window.JamesAppointments.mount({onCreated:refreshAppointmentSources});
   $('#appointmentSavingSetup').onclick=()=>window.jamesAppointments.setup();
   window.jamesReminders=window.JamesReminders.mount({host:$('#guideReminders')});
   window.jamesLocation=window.JamesLocation.mount({button:$('#jamesLiveLocation'),status:$('#jamesLocationStatus'),onState:()=>refreshNextDriveIfNeeded(),onPoint:point=>{
@@ -1683,7 +1691,7 @@ if (personalMailDetailBack) {
   for(const button of document.querySelectorAll('[data-action-page]'))button.onclick=()=>page(button.dataset.actionPage);
   $('#workbenchFiles').onclick=()=>page('files');
   $('#filesWorkbenchBack').onclick=()=>page('workbench');
-  window.jamesVoice=window.JamesVoiceSession.mount({ui:window.jamesConversationUI,orb:$('#jamesOrb'),button:$('#voiceJamesButton'),settingsButton:$('#voiceSettingsOpen'),setState:setOrbState,createReminder:details=>window.jamesReminders.create(details),readReminders:()=>window.jamesReminders.read(),findPlaces:findJamesPlaces,prepareAppointment:details=>window.jamesAppointments.prepare(details),readAppointmentReview:()=>window.jamesAppointments.read(),readRoute:readJamesRoute,readWeather:readJamesWeather,readBriefing:readJamesBriefing,readCalendar:async date=>{try{applyGoogleEvents(await JamesCalendarSync.readCalendar(fetch));await refreshHotmailCalendar();}catch{calendarSyncState.state=calendarSyncState.hasData?'stale':'unavailable';}return readJamesCalendar(date);}});
+  window.jamesVoice=window.JamesVoiceSession.mount({ui:window.jamesConversationUI,orb:$('#jamesOrb'),button:$('#voiceJamesButton'),settingsButton:$('#voiceSettingsOpen'),setState:setOrbState,createReminder:details=>window.jamesReminders.create(details),readReminders:()=>window.jamesReminders.read(),findPlaces:findJamesPlaces,prepareAppointment:details=>window.jamesAppointments.prepare(details),readAppointmentReview:()=>window.jamesAppointments.read(),readRoute:readJamesRoute,readWeather:readJamesWeather,readBriefing:readJamesBriefing,readCalendar:async date=>{await refreshAppointmentSources();return readJamesCalendar(date);}});
   window.jamesWallDisplay=window.JamesWallDisplay.mount({settingsButton:$('#displaySettingsOpen'),app:$('#app'),navigate:id=>page(id),read:()=>({weather:$('#weatherTemp').textContent==='—'?'':$('#weatherTemp').textContent+' · '+$('#weatherDetail').textContent,nextAppointment:$('#nextTitle').textContent+' · '+$('#nextType').textContent,reminders:window.jamesReminders.read()})});
   window.jamesVoice.showExternalLaunch();
   window.addEventListener('pagehide',()=>window.jamesConversationUI?.suspend());
