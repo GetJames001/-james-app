@@ -1,7 +1,7 @@
 'use strict';
 const crypto=require('node:crypto');
 const ORIGIN='https://james-app-git-fix-calendar-refresh-diagnosis-fe3b3a-james-cb7a.vercel.app';
-const QA_HOST='james-isolated-qa-1bd8f93-git-release-builder-abd811-james-cb7a.vercel.app';
+const QA_HOST=/^james-isolated-qa-1bd8f93-git-[a-z0-9-]+-james-cb7a\.vercel\.app$/;
 const PATH='/api/attention/background-scan';
 function createHandler({env=process.env,fetchImpl=(...args)=>fetch(...args),now=()=>Date.now()}={}){
  return async(req,res)=>{
@@ -12,7 +12,8 @@ function createHandler({env=process.env,fetchImpl=(...args)=>fetch(...args),now=
   try{
    const scope=env.JAMES_MAIL_WORKER_SCOPE;
    if(scope&&scope!=='everyday'&&scope!=='travel-qa')throw Error();
-   const host=scope==='travel-qa'?QA_HOST:null;
+   const host=scope==='travel-qa'?env.JAMES_TRAVEL_QA_BRANCH_URL:null;
+   if(scope==='travel-qa'&&!QA_HOST.test(host||''))throw Error();
    const origin=host?'https://'+host:ORIGIN;
    if(typeof env.JAMES_MAIL_WORKER_PRIVATE_KEY!=='string'||env.JAMES_MAIL_WORKER_PRIVATE_KEY.length>4096)throw Error();
    const key=crypto.createPrivateKey(env.JAMES_MAIL_WORKER_PRIVATE_KEY);if(key.asymmetricKeyType!=='ed25519')throw Error();
