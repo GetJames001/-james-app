@@ -36,10 +36,16 @@ function mountTravel({list, read, save}) {
   let request = 0;
   let savedTrips = [];
   let tripsStatus = 'not_loaded', loadedAt = null, pendingTrips = null;
+  const filters = [...section.querySelectorAll('[data-trip-group]')];
   let selectedGroup = '';
-  for(const button of section.querySelectorAll('[data-trip-group]')){
+  try {
+    const saved = sessionStorage.getItem('james.travel.filter');
+    if (filters.some(button => button.dataset.tripGroup === saved)) selectedGroup = saved;
+  } catch {}
+  for(const button of filters){
     button.onclick=()=>{
       selectedGroup=button.dataset.tripGroup;
+      try { sessionStorage.setItem('james.travel.filter', selectedGroup); } catch {}
       history.replaceState(null,'','#travel');
       show();
     };
@@ -253,7 +259,7 @@ function mountTravel({list, read, save}) {
         const relevant = [...active,...upcoming];
         const first = relevant[0];
         const date = first && new Date(first.start+'T12:00:00').toLocaleDateString(undefined,{month:'short',day:'numeric'});
-        const label = active.length ? 'Traveling now' : first ? 'Upcoming · '+date : 'Your trips';
+        const label = active.length ? 'In progress' : first ? 'Upcoming · '+date : 'Your trips';
         tileStatus.textContent = label + (relevant.length > 1 ? ' · +'+(relevant.length-1) : '');
         tileStatus.closest('button').classList.toggle('has-trip',Boolean(first));
       }
@@ -264,20 +270,25 @@ function mountTravel({list, read, save}) {
       renderAppointmentView();
       if (!travelOpen) return;
       panel.replaceChildren();
-      const groups=trips.map(trip=>tripGroup(trip,today));
-      const opened=trips.find(trip=>location.hash==='#travel/'+trip.id);
-      const chosen=opened?tripGroup(opened,today):selectedGroup||(groups.includes('Current trips')?'Current trips':groups.includes('Upcoming trips')?'Upcoming trips':'');
-      void renderGuide(opened||trips.find(t=>tripGroup(t,today)===chosen)||(!chosen?trips[0]:null),today);
-      section.querySelectorAll('[data-trip-group]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tripGroup===chosen)));
-      if(selectedGroup&&!opened&&!groups.includes(selectedGroup))panel.append(tag('p',selectedGroup==='Current trips'?'No trip in progress.':'No upcoming trips.'));
-      for (const group of ['Current trips','Upcoming trips','Started · end date open','Past trips']) {
-        const items = trips.filter(trip => tripGroup(trip,today) === group);
-        if(chosen && group!==chosen && (selectedGroup || ['Current trips','Upcoming trips'].includes(group)))continue;
+      const opened = trips.find(trip => location.hash === '#travel/' + trip.id);
+      const chosen = opened ? tripGroup(opened, today) : selectedGroup;
+      const visibleGroups = chosen ? [chosen] : ['Current trips', 'Upcoming trips'];
+      const visible = visibleGroups.flatMap(group => trips.filter(trip => tripGroup(trip, today) === group));
+      void renderGuide(opened || visible[0] || null, today);
+      filters.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.tripGroup === chosen)));
+      if (!visible.length) {
+        const empty = {'Current trips':'No trip in progress.', 'Upcoming trips':'No upcoming trips.',
+          'Started · end date open':'No trips with an unknown return date.', 'Past trips':'No past trips.'};
+        panel.append(tag('p', empty[chosen] || 'No current or upcoming trips.'));
+      }
+      for (const group of visibleGroups) {
+        const items = visible.filter(trip => tripGroup(trip, today) === group);
         if (group === 'Past trips') items.reverse();
-        if (items.length) panel.append(tag('h3',group), ...items.map(trip => location.hash === "#travel/" + trip.id ? card(trip) : cover(trip)));
+        if (items.length) panel.append(tag('h3',group === 'Current trips' ? 'In progress' : group),
+          ...items.map(trip => trip === opened ? card(trip) : cover(trip)));
       }
       if (location.hash.startsWith('#travel/')) document.getElementById('trip-' + location.hash.slice(8))?.scrollIntoView({block:'start'});
-      if (!trips.length && !selectedGroup) panel.append(tag('p','No trips saved yet.'));
+
     } catch {
       if (seq !== request) return;
       if (tileStatus) {
@@ -304,6 +315,12 @@ function mountTravel({list, read, save}) {
     show();
   });
   window.addEventListener('hashchange', launch);
+  function scheduleDayChange() {
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    setTimeout(() => { show(); scheduleDayChange(); }, midnight - now);
+  }
+  scheduleDayChange();
   window.addEventListener('pageshow', show);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) show(); });
   if (isTravelLink()) setTimeout(launch,0);
