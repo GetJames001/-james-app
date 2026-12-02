@@ -19,10 +19,17 @@
    current.onstart=()=>{if(engine===current)status('listening','Listening locally for “Hey James”.');};
    current.onresult=async event=>{
     if(engine!==current||document.hidden||!allowed())return;
-    for(let i=event.resultIndex||0;i<event.results.length;i++){const result=event.results[i];if(!result.isFinal)continue;const text=String(result[0]?.transcript||'').toLowerCase().replace(/[^a-z\s]/g,' ').replace(/\s+/g,' ');if(!/(^|\s)hey james(?:\s|$)/.test(text))continue;
+    for(let i=event.resultIndex||0;i<event.results.length;i++){const result=event.results[i];if(!result.isFinal)continue;const transcript=String(result[0]?.transcript||'').trim();
+     const phrase=/^hey[\s,]+james\b[\s,.:;!?–—-]*/i.exec(transcript);
+     if(!phrase)continue;
+     const parts=[transcript.slice(phrase[0].length)];
+     for(let next=i+1;next<event.results.length&&event.results[next].isFinal;next++){
+      parts.push(event.results[next][0]?.transcript||'');
+     }
+     const prompt=parts.join(' ').trim();
      status('waking','Heard Hey James. Releasing the local microphone…');const released=await stop();if(!wanted||document.hidden||!allowed())return;
      if(!released){status('paused','Microphone handoff could not be confirmed. Tap James to talk.');return;}
-     await onWake();return;
+     await onWake(prompt);return;
     }
    };
    current.onerror=event=>{if(engine!==current)return;if(event.error==='no-speech')return;wanted=false;void stop();status('paused',event.error==='not-allowed'||event.error==='service-not-allowed'?'Microphone permission was denied. Tap to wake or enable permission in browser settings.':'Local wake-word listening stopped. Tap Enable Hey James to retry.');};
