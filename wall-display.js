@@ -22,7 +22,7 @@
   const wakeButton=button('Enable Hey James',()=>void toggleWake());wakeButton.setAttribute('aria-pressed','false');const stopWake=button('Turn wake listening off',()=>{config.wake=false;save();void listener.disable();});const install=button('Download local speech pack',()=>void listener.install());install.hidden=true;
   const retryLock=button('Retry screen wake lock',()=>void acquireLock());
   retryLock.hidden=true;
-  settings.append(lockStatus,retryLock,element('h3','Hey James'),element('p','Optional local wake-phrase listening while this ambient screen is visible. The browser must support on-device recognition. No room audio is sent to a cloud recognizer. After waking, the normal James conversation uses the existing voice service. If you speak a command with the wake phrase, repeat it after James connects.'),wakeStatus,wakeButton,stopWake,install,button('Close settings',()=>settings.close()));document.body.append(settings);
+  settings.append(lockStatus,retryLock,element('h3','Hey James'),element('p','Listen for “Hey James” while James is open, including on Daily Briefing. The browser must support on-device recognition. No room audio is sent to a cloud recognizer. After waking, the normal James conversation uses the existing voice service.'),wakeStatus,wakeButton,stopWake,install,button('Close settings',()=>settings.close()));document.body.append(settings);
   const ambient=element('section');ambient.className='wall-ambient';ambient.hidden=true;ambient.setAttribute('aria-label','James ambient wall display');
   const movie=element('video');movie.className='wall-scene-video';movie.defaultMuted=true;movie.muted=true;movie.loop=true;movie.playsInline=true;
   movie.setAttribute('aria-hidden','true');movie.onplaying=()=>{movie.dataset.playing='true';};movie.onpause=()=>{movie.dataset.playing='false';};movie.onerror=()=>{movie.dataset.playing='false';};
@@ -50,7 +50,7 @@
   const back=button('Return to ambient',()=>{voice()?.close();enter();});back.className='wall-return';back.hidden=true;document.body.append(back);
   let conversation=false,busy=false,turn=0,voicePhase='idle',active=false,lastActivity=now(),lock=null,lockPending=false,lockVersion=0,lastRead=0,lastAuth=0,authPending=false,disposed=false,arming=false;
   function save(){try{storage?.setItem('james:wall-display:v1',JSON.stringify(config));}catch{}}
-  const listener=root.JamesWakeListener.create({allowed:()=>config.mode==='wall'&&active&&!conversation&&!document.hidden&&!voice()?.active()&&!settings.open,onStatus:state=>{wakeStatus.textContent=state.message;if(!conversation){mic.hidden=state.phase!=='listening';mic.textContent='Listening for “Hey James”';}wakeButton.textContent=state.phase==='listening'?'Disable Hey James':'Enable Hey James';wakeButton.setAttribute('aria-pressed',String(state.phase==='listening'));install.hidden=state.phase!=='download_required';},onWake:async()=>wakeAndTalk()});
+  const listener=root.JamesWakeListener.create({allowed:()=>!disposed&&!conversation&&!document.hidden&&!voice()?.active()&&!settings.open,onStatus:state=>{wakeStatus.textContent=state.message;if(!conversation){mic.hidden=state.phase!=='listening';mic.textContent='Listening for “Hey James”';}wakeButton.textContent=state.phase==='listening'?'Disable Hey James':'Enable Hey James';wakeButton.setAttribute('aria-pressed',String(state.phase==='listening'));install.hidden=state.phase!=='download_required';},onWake:prompt=>wakeAndTalk(prompt)});
   // Keep due reminders in the wall's layout while conversing, so they cannot cover Send.
   // Restore the same live node to its original host outside wall conversation mode.
   let dockedReminder=null,reminderHost=null,reminderNext=null;
@@ -72,11 +72,16 @@
   async function checkAuth(){if(authPending||config.mode!=='wall'||document.hidden)return;authPending=true;lastAuth=now();try{const response=await fetcher('/api/auth/session',{cache:'no-store',signal:AbortSignal.timeout(8000)});if([401,403].includes(response.status)){await listener.disable();voice()?.close();await releaseLock();ambient.replaceChildren(element('p','Sign in to continue using James.'));root.location.assign('/login');}}catch{mic.textContent='Connection could not be checked. Tap if voice does not connect.';}finally{authPending=false;}}
   function refresh(){if(config.mode!=='wall')return;const value=read(),current=new Date(now());clock.textContent=current.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});date.textContent=current.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'});weather.hidden=!value.weather;weather.textContent=value.weather||'';todayText.textContent=value.nextAppointment?.startsWith('Calendar unavailable')?'Calendar unavailable':value.nextAppointment||'Open your Daily Briefing';const open=value.reminders?.items||[],due=open.filter(r=>Date.parse(r.dueAt)<=now());reminderText.textContent=due.length?due.length+' due · stays until handled':open.length?open[0].title+' · '+new Date(open[0].dueAt).toLocaleString():'No timed reminders';paint();}
   function enter(){if(config.mode!=='wall'||document.hidden||document.querySelector('dialog[open]')||voice()?.active())return;conversation=false;mic.hidden=true;busy=false;++turn;send.disabled=false;question.textContent='';answer.textContent='What can I help you with?';active=true;ambient.hidden=false;app.inert=true;app.setAttribute('aria-hidden','true');back.hidden=true;lastActivity=now();refresh();if(config.wake&&!arming)void listener.restore();}
-  function wake(page){conversation=false;++turn;busy=false;send.disabled=false;active=false;ambient.hidden=true;app.inert=false;app.removeAttribute('aria-hidden');back.hidden=config.mode!=='wall';lastActivity=now();void listener.pause();paint();if(page)navigate(page);}
+  function wake(page){conversation=false;++turn;busy=false;send.disabled=false;active=false;ambient.hidden=true;app.inert=false;app.removeAttribute('aria-hidden');back.hidden=config.mode!=='wall';lastActivity=now();paint();if(page)navigate(page);if(config.wake&&!arming)void listener.restore();}
   function showConversation(){conversation=true;active=true;ambient.hidden=false;app.inert=true;app.setAttribute('aria-hidden','true');back.hidden=true;lastActivity=now();paint();}
-  async function wakeAndTalk(){if(document.hidden||settings.open||config.mode!=='wall')return;const released=await listener.pause();if(released===false||document.hidden||settings.open||config.mode!=='wall')return;showConversation();if(!voice()?.active())await voice()?.start();}
+  async function wakeAndTalk(prompt){
+   if(disposed||document.hidden||settings.open)return;
+   const released=await listener.pause();
+   if(!released||disposed||document.hidden||settings.open||voice()?.active())return;
+   if(active)showConversation();
+   await voice()?.start(typeof prompt==='string'?{fromWake:true,prompt}:undefined);
+  }
   async function toggleWake(){
-   if(config.mode!=='wall'){wakeStatus.textContent='Choose Wall display mode first.';return;}
    if(listener.snapshot().phase==='listening'){
     config.wake=false;
     await listener.disable();
@@ -86,28 +91,28 @@
     enter();
     try{
      config.wake=await listener.enable();
-     if(!config.wake&&!document.hidden&&config.mode==='wall'&&!settings.open)settings.showModal();
+     if(!config.wake&&!document.hidden&&!settings.open)settings.showModal();
     }finally{arming=false;}
    }
    save();
   }
-  async function setMode(value){config.mode=value;mode.value=value;save();if(value==='wall'){await acquireLock();await checkAuth();settings.close();enter();}else{config.wake=false;save();await listener.disable();await releaseLock();wake();back.hidden=true;}paint();}
+  async function setMode(value){config.mode=value;mode.value=value;save();if(value==='wall'){await acquireLock();await checkAuth();settings.close();enter();}else{await releaseLock();wake();back.hidden=true;}paint();}
   function showSettings(){
    if(settings.open)return;
    settings.showModal();
    if(voice()?.active())voice().close();
    void listener.pause();
   }
-  if(settingsButton)settingsButton.onclick=showSettings;settings.addEventListener('close',()=>{lastActivity=now();if(active&&config.wake&&!arming)void listener.resume();});
+  if(settingsButton)settingsButton.onclick=showSettings;settings.addEventListener('close',()=>{lastActivity=now();if(config.wake&&!arming)void listener.resume();});
   document.addEventListener('pointerdown',()=>{lastActivity=now();},{passive:true});document.addEventListener('keydown',()=>{lastActivity=now();});
-  document.addEventListener('visibilitychange',()=>{paintMotion();if(document.hidden){void listener.pause();void releaseLock();}else if(config.mode==='wall'){void acquireLock();void checkAuth();if(active&&config.wake&&!arming)void listener.resume();lastActivity=now();}});
-  root.addEventListener('james:voice-state',event=>{voicePhase=event.detail?.phase||'listening';lastActivity=now();if(event.detail?.active){void listener.pause();if(conversation){mic.hidden=false;mic.textContent='James · '+voicePhase;}}else if(conversation){mic.hidden=!event.detail?.message;mic.textContent=event.detail?.message||'';}});
+  document.addEventListener('visibilitychange',()=>{paintMotion();if(document.hidden){void listener.pause();void releaseLock();}else{if(config.mode==='wall'){void acquireLock();void checkAuth();}if(config.wake&&!arming)void listener.resume();lastActivity=now();}});
+  root.addEventListener('james:voice-state',event=>{voicePhase=event.detail?.phase||'listening';lastActivity=now();if(event.detail?.active){void listener.pause();if(conversation){mic.hidden=false;mic.textContent='James · '+voicePhase;}}else if(conversation){mic.hidden=!event.detail?.message;mic.textContent=event.detail?.message||'';}else if(config.wake&&!disposed&&!document.hidden&&!settings.open){void listener.resume();}});
   root.addEventListener('james:voice-transcript',event=>{if(!active||!conversation)return;question.textContent=event.detail?.question||'';answer.textContent=event.detail?.answer||'Listening…';lastActivity=now();});
   root.addEventListener('james:page-changed',()=>{if(active&&config.mode==='wall')wake();});
   let timer;function startTimer(){if(timer)return;timer=setInterval(()=>{if(disposed||config.mode!=='wall'||document.hidden)return;if(now()-lastRead>=10000){lastRead=now();refresh();}if(now()-lastAuth>=60000)void checkAuth();if(now()-lastActivity>=config.idle*1000){if(active&&conversation&&!busy&&!['connecting','thinking','speaking'].includes(voicePhase)){voice()?.close();enter();}else if(!active)enter();}},1000);}
-  startTimer();root.addEventListener('pageshow',()=>{disposed=false;paintMotion();startTimer();if(config.mode==='wall'&&!document.hidden){void acquireLock();void checkAuth();if(active&&config.wake)void listener.restore();}});
+  startTimer();root.addEventListener('pageshow',()=>{disposed=false;paintMotion();startTimer();if(config.mode==='wall'&&!document.hidden){void acquireLock();void checkAuth();}if(config.wake&&!document.hidden)void listener.restore();});
   root.addEventListener('pagehide',()=>{disposed=true;paintMotion();clearInterval(timer);timer=null;void listener.disable();voice()?.close();void releaseLock();});
-  paint();if(config.mode==='wall')void setMode('wall');
+  paint();if(config.mode==='wall')void setMode('wall');else if(config.wake&&!document.hidden)void listener.restore();
   return {pauseWake:()=>listener.pause(),showSettings,enter,wake,setMode,snapshot:()=>({mode:config.mode,ambient:active,conversation,wake:listener.snapshot(),screenAwake:!!lock})};
  }
  root.JamesWallDisplay={mount};

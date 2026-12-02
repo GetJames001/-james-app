@@ -98,7 +98,7 @@
   for(const [value,label] of [['standard','Hands-free'],['quiet','Hold to talk (TV or noise)']]){
    const option=doc.createElement('option');option.value=value;option.textContent=label;mode.append(option);
   }
-  mode.value='quiet';try{if(root.localStorage.getItem(quietPref)==='standard')mode.value='standard';}catch{}
+  mode.value='standard';try{if(root.localStorage.getItem(quietPref)==='quiet')mode.value='quiet';}catch{}
   mode.onchange=()=>{if(session)close('Microphone mode changed. Tap James to reconnect.');try{root.localStorage.setItem(quietPref,mode.value);}catch{}setOrbAction(session?.phase||'idle');};
   modeLabel.append(mode);settings.append(modeLabel);talk.type='button';talk.hidden=true;mute.hidden=false;talk.textContent='Hold to talk';
   talk.className='james-hold-to-talk';talk.style.touchAction='none';talk.style.userSelect='none';talk.setAttribute('aria-pressed','false');
@@ -356,7 +356,7 @@
    launchTalk.hidden=true;connectionDetails.hidden=false;connectionDetails.open=false;connectionReport.textContent='Waiting for microphone and connection…';panel.hidden=false;mute.disabled=interrupt.disabled=false;mute.textContent='Mute microphone';mute.setAttribute('aria-pressed','false');stop.textContent='Close voice';transcript.textContent='';
    if(!media?.getUserMedia||!Peer){close('Live voice is unavailable in this browser. You can still type to James.');return;}
    const welcomeEligible=!lastDiagnostic||lastDiagnostic.reason===defaultCloseMessage;
-   const s={voice:voice.value,inputMode:mode.value==='quiet'?'quiet':'standard',initialPrompt:prompt,welcomeEligible,id:++serial,controller:new AbortController(),audio:doc.createElement('audio'),turn:0,calls:new Set(),closed:false,responding:false,userText:'',replyText:''};session=s;
+   const s={voice:voice.value,inputMode:options?.fromWake?'standard':mode.value==='quiet'?'quiet':'standard',initialPrompt:prompt,welcomeEligible,id:++serial,controller:new AbortController(),audio:doc.createElement('audio'),turn:0,calls:new Set(),closed:false,responding:false,userText:'',replyText:''};session=s;
    s.audio.autoplay=true;s.audio.muted=true;s.audio.setAttribute('playsinline','');
    s.adapter={subscribeTurn:()=>()=>{},end:()=>{if(current(s))close();},interruptReply:()=>{if(current(s))s.coordinator?.interrupt();}};
    if(s.inputMode==='quiet'){talk.hidden=false;mute.hidden=true;refreshTalk(s);}

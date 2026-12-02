@@ -2,9 +2,9 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {create}=require('../wake-listener');
 function fixture(available='available'){
- let starts=0,aborts=0,wakes=0,current;const states=[],doc={hidden:false};
+ let starts=0,aborts=0,wakes=0,current;const prompts=[],states=[],doc={hidden:false};
  class Recognition extends EventTarget{static async available(options){assert.equal(options.processLocally,true);return available;}static async install(options){assert.equal(options.processLocally,true);return true;}constructor(){super();this.processLocally=false;}start(){starts++;current=this;assert.equal(this.processLocally,true);this.onstart?.();}abort(){aborts++;queueMicrotask(()=>this.dispatchEvent(new Event('end')));}}
- const listener=create({Recognition,document:doc,permissions:{query:async()=>({state:'granted'})},onStatus:s=>states.push(s),onWake:async()=>wakes++});return {listener,doc,states,starts:()=>starts,aborts:()=>aborts,wakes:()=>wakes,emit:text=>current.onresult({resultIndex:0,results:[Object.assign([{transcript:text}],{isFinal:true})]})};
+ const listener=create({Recognition,document:doc,permissions:{query:async()=>({state:'granted'})},onStatus:s=>states.push(s),onWake:async prompt=>{wakes++;prompts.push(prompt);}});return {listener,doc,states,prompts,starts:()=>starts,aborts:()=>aborts,wakes:()=>wakes,emit:text=>current.onresult({resultIndex:0,results:[Object.assign([{transcript:text}],{isFinal:true})]})};
 }
 test('no mic before opt-in; only Hey James wakes and abort/end precedes handoff',async()=>{const f=fixture();assert.equal(f.starts(),0);await f.listener.enable();assert.equal(f.starts(),1);await f.emit('James said the weather is clear');assert.equal(f.wakes(),0);await f.emit('Hey, James');assert.equal(f.wakes(),1);assert.equal(f.aborts(),1);assert.equal(f.listener.snapshot().localOnly,true);await f.listener.disable();});
 test('unsupported and downloadable browsers never fall back to remote audio',async()=>{for(const state of ['unavailable','downloadable']){const f=fixture(state);await f.listener.enable();assert.equal(f.starts(),0);assert.equal(f.listener.snapshot().phase,state==='downloadable'?'download_required':'unsupported');}const listener=create({Recognition:class{},document:{hidden:false}});await listener.enable();assert.equal(listener.snapshot().phase,'unsupported');});
@@ -26,4 +26,29 @@ test('external talk link is consumed once and waits for an explicit microphone a
  const panel=doc.body.children[0],start=panel.children.find(child=>child.textContent==='Start conversation');
  assert.equal(panel.hidden,false);assert.equal(start.hidden,false);assert.equal(start.focused,true);
  assert.equal(wakes,1);assert.equal(micCalls,0);assert.equal(voice.active(),false);
+});
+
+test('wake forwards the spoken schedule question once and ignores ordinary speech',async()=>{
+ const f=fixture();await f.listener.enable();await f.emit('The radio says James is next');await f.emit('Hey Jameson');await f.emit('Hey James, what’s on my schedule?');assert.deepEqual(f.prompts,['what’s on my schedule?']);await f.listener.disable();
+});
+
+test('regular Briefing and navigation keep wake available and hand off the full question',async()=>{
+ const fs=require('node:fs'),vm=require('node:vm');
+ const node=()=>Object.assign(new EventTarget(),{dataset:{},style:{setProperty(){}},append(){},setAttribute(){}});
+ const doc=Object.assign(new EventTarget(),{body:node(),hidden:false,createElement:node,createTextNode:node,querySelector:()=>null});
+ const root=Object.assign(new EventTarget(),{document:doc,matchMedia:()=>new EventTarget()});
+ let options,restored=0,started;
+ root.JamesWakeListener={create(config){options=config;return {restore(){restored++;},pause:async()=>true,resume(){}};}};
+ vm.runInNewContext(fs.readFileSync(require.resolve('../wall-display'),'utf8'),{window:root,fetch,setInterval:()=>1,clearInterval});
+ root.JamesWallDisplay.mount({app:node(),storage:{getItem:()=>'{"mode":"regular","wake":true}'},voice:()=>({active:()=>false,start:opts=>{started=opts;}})});
+ assert.equal(restored,1);
+ assert.equal(options.allowed(),true);
+ root.dispatchEvent(new Event('james:page-changed'));
+ assert.equal(options.allowed(),true);
+ await options.onWake('What is on my schedule?');
+ assert.equal(started.fromWake,true);
+ assert.equal(started.prompt,'What is on my schedule?');
+ assert.equal(doc.body.dataset.wallAmbient,'false');
+ doc.hidden=true;
+ assert.equal(options.allowed(),false);
 });
