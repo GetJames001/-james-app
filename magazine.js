@@ -91,6 +91,23 @@ function mountMagazine({list,read,save}){
    if(!savedPins){savedPins=tag('details','');savedPins.id='cookSavedPins';el('cookbookCover').after(savedPins);}
    const imported=new Set(pages.flatMap(row=>[row.url,row.pinUrl,row.sourceUrl].filter(Boolean).map(recipeKey)));
    const pending=[...pins.values()].filter(row=>![row.url,row.pinUrl].some(url=>url&&imported.has(recipeKey(url))));
+   const cocktails=el('cocktailList');
+   if(cocktails){
+    cocktails.replaceChildren();
+    const drink=row=>{
+     const title=String(row.title||'').toLowerCase();
+     if(/\b(shrimp|prawn|meatballs?|sauce|cake|cookies?|pie)\b/.test(title))return false;
+     return /\b(cocktails?|mocktails?|margaritas?|martinis?|mojitos?|daiquiris?|negronis?|manhattans?|old[- ]fashioned|spritz|sangria|moscow mule|whiskey sour|mai tai|paloma|bloody mary)\b/i.test([title,row.recipeCategory].join(' '));
+    };
+    pages.forEach((row,index)=>{
+     if(!drink(row))return;
+     const button=tag('button',row.title);
+     button.onclick=()=>{current=index;cookingSelection.choose(row);drawBook();openCookbook();};
+     cocktails.append(button);
+    });
+    for(const row of pending.filter(drink))cocktails.append(link(row.title,row.url));
+    if(!cocktails.childElementCount)cocktails.textContent='No saved cocktails yet.';
+   }
    savedPins.hidden=!pending.length;
    savedPins.replaceChildren(tag('summary','Links awaiting a full recipe ('+pending.length+')'));
    for(const item of pending)savedPins.append(link(item.title,item.url));

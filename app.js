@@ -1648,6 +1648,28 @@ if (personalMailDetailBack) {
     travel:{trips:window.jamesTripCalendar?.snapshot()||{status:'not_loaded'},route:readJamesRoute(),calendarCreate:'review_and_permission_required'},
     reminders:window.jamesReminders.read(),attention:'Not scanned for this briefing; do not infer no urgent messages.'
   });
+  async function refreshSchedule(date){
+    await Promise.allSettled([loadLiveGoogleEvents(),refreshHotmailCalendar()]);
+    return readJamesCalendar(date);
+  }
+  window.jamesScheduleAnswer=async question=>{
+    const match=question.trim().toLowerCase().replace(/[?!.]+$/,'').match(/^(?:(?:hey )?james[, ]+)?(?:what(?:'s| is) (?:on )?my (?:schedule|calendar)|what appointments do i have|(?:show|give|read|tell) me my (?:appointments|schedule)|my (?:schedule|appointments))(?: (?:for )?(today|tomorrow))?$/);
+    if(!match)return null;
+    const day=new Date();
+    if(match[1]==='tomorrow')day.setDate(day.getDate()+1);
+    const data=await refreshSchedule(jamesLocalDay(day));
+    const label=day.toLocaleDateString(undefined,{weekday:'long',month:'short',day:'numeric'});
+    const time=value=>new Date(value).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+    const lines=data.events.map(event=>(event.allDay?'All day':time(event.start))+' — '+event.title+(event.location?' · '+event.location:''));
+    const complete=data.google?.complete&&data.google.state==='fresh'&&data.hotmail==='Hotmail calendar connected.';
+    if(!lines.length)return {answer:complete?'No appointments on '+label+'.':'I couldn’t verify a complete schedule for '+label+'. No appointments were returned by the calendars I could read.'};
+    if(data.truncated)lines.push('Showing the first 50 appointments.');
+    if(!complete)lines.push('Calendar coverage is incomplete or stale.');
+    const route=readJamesRoute();
+    if(route.status==='ready'&&data.events.some(e=>e.title===route.appointmentTitle)&&jamesLocalDay(new Date(route.estimatedLeaveBy))===data.date)
+      lines.push('Leave by '+time(route.estimatedLeaveBy)+' for '+route.appointmentTitle+'.');
+    return {answer:[label,...lines].join('\n')};
+  };
   const getJamesContext=()=>({page:document.querySelector('.page.active')?.id||'briefing',localTime:new Date().toLocaleString(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,location:window.jamesLocation.snapshot(),weather:readJamesWeather(),calendar:readJamesCalendar(jamesLocalDay(new Date())),travel:{trips:window.jamesTripCalendar?.snapshot()||{status:'not_loaded'},route:readJamesRoute(),calendarCreate:'review_and_permission_required'},appointmentReview:window.jamesAppointments.read(),reminders:window.jamesReminders.read()});
   window.jamesConversationUI=window.JamesConversationUI.mount({input:$('#jamesQuestion'),answer:$('#jamesAnswer'),askButton:$('#askJamesButton'),stopInput:()=>{window.jamesVoice?.close();window.speechSynthesis?.cancel();},getContext:getJamesContext,getLocation:()=>window.jamesLocation.point(),navigate:navigateJamesDoor,chooseEndpoint:question=>/\b(?:nearby|near me|street address|store location|restaurant|restaurants|caf[eé]|coffee shop)\b/i.test(question)?'/api/fast':!detectUtility(question)&&shouldUseCouncil(question)?'/api/council':'/api/fast'});
   mailAttentionView=window.JamesMailAttention.mount($('#mailAttentionView'),{
@@ -1683,7 +1705,7 @@ if (personalMailDetailBack) {
   for(const button of document.querySelectorAll('[data-action-page]'))button.onclick=()=>page(button.dataset.actionPage);
   $('#workbenchFiles').onclick=()=>page('files');
   $('#filesWorkbenchBack').onclick=()=>page('workbench');
-  window.jamesVoice=window.JamesVoiceSession.mount({ui:window.jamesConversationUI,orb:$('#jamesOrb'),button:$('#voiceJamesButton'),settingsButton:$('#voiceSettingsOpen'),setState:setOrbState,createReminder:details=>window.jamesReminders.create(details),readReminders:()=>window.jamesReminders.read(),findPlaces:findJamesPlaces,prepareAppointment:details=>window.jamesAppointments.prepare(details),readAppointmentReview:()=>window.jamesAppointments.read(),readRoute:readJamesRoute,readWeather:readJamesWeather,readBriefing:readJamesBriefing,readCalendar:async date=>{try{applyGoogleEvents(await JamesCalendarSync.readCalendar(fetch));await refreshHotmailCalendar();}catch{calendarSyncState.state=calendarSyncState.hasData?'stale':'unavailable';}return readJamesCalendar(date);}});
+  window.jamesVoice=window.JamesVoiceSession.mount({ui:window.jamesConversationUI,orb:$('#jamesOrb'),button:$('#voiceJamesButton'),settingsButton:$('#voiceSettingsOpen'),setState:setOrbState,createReminder:details=>window.jamesReminders.create(details),readReminders:()=>window.jamesReminders.read(),findPlaces:findJamesPlaces,prepareAppointment:details=>window.jamesAppointments.prepare(details),readAppointmentReview:()=>window.jamesAppointments.read(),readRoute:readJamesRoute,readWeather:readJamesWeather,readBriefing:readJamesBriefing,readCalendar:refreshSchedule});
   window.jamesWallDisplay=window.JamesWallDisplay.mount({settingsButton:$('#displaySettingsOpen'),app:$('#app'),navigate:id=>page(id),read:()=>({weather:$('#weatherTemp').textContent==='—'?'':$('#weatherTemp').textContent+' · '+$('#weatherDetail').textContent,nextAppointment:$('#nextTitle').textContent+' · '+$('#nextType').textContent,reminders:window.jamesReminders.read()})});
   window.jamesVoice.showExternalLaunch();
   window.addEventListener('pagehide',()=>window.jamesConversationUI?.suspend());
@@ -1816,6 +1838,20 @@ document.addEventListener('DOMContentLoaded',()=>{
   const bytes=Uint8Array.from(atob(file.content), character=>character.charCodeAt(0));
   return new File([bytes],file.name,{type:file.type,lastModified:file.lastModified});
  }
+ window.jamesSavedCloset=async()=>{
+  try{
+   const {files}=await filesRequest();
+   const latest=files.filter(f=>f.name==='Wardrobe inventory.james-closet.json').sort((a,b)=>b.lastModified-a.lastModified)[0];
+   if(!latest)return {status:'unavailable'};
+   const file=await readAccountFile(latest.id);
+   if(file.size>100000)return {status:'unavailable'};
+   const data=JSON.parse(await file.text());
+   if(!Array.isArray(data.items)||data.items.length>500)return {status:'unavailable'};
+   const items=data.items.map(item=>Object.fromEntries(['name','category','color','availability'].filter(key=>typeof item[key]==='string').map(key=>[key,item[key].slice(0,160)])));
+   if(items.some(item=>!item.name))return {status:'unavailable'};
+   return {status:'ready',asOf:data.asOf,items};
+  }catch{return {status:'unavailable'};}
+ };
  if (typeof mountMagazine === 'function') mountMagazine({list:filesRequest,read:readAccountFile,save:saveAccountFile});
  if (typeof mountTravel === 'function') mountTravel({list:filesRequest,read:readAccountFile,save:saveAccountFile});
  function renderSavedFiles(){

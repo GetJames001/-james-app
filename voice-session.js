@@ -98,7 +98,7 @@
   for(const [value,label] of [['standard','Hands-free'],['quiet','Hold to talk (TV or noise)']]){
    const option=doc.createElement('option');option.value=value;option.textContent=label;mode.append(option);
   }
-  try{if(root.localStorage.getItem(quietPref)==='quiet')mode.value='quiet';}catch{}
+  mode.value='quiet';try{if(root.localStorage.getItem(quietPref)==='standard')mode.value='standard';}catch{}
   mode.onchange=()=>{if(session)close('Microphone mode changed. Tap James to reconnect.');try{root.localStorage.setItem(quietPref,mode.value);}catch{}setOrbAction(session?.phase||'idle');};
   modeLabel.append(mode);settings.append(modeLabel);talk.type='button';talk.hidden=true;mute.hidden=false;talk.textContent='Hold to talk';
   talk.className='james-hold-to-talk';talk.style.touchAction='none';talk.style.userSelect='none';talk.setAttribute('aria-pressed','false');
@@ -238,6 +238,7 @@
     else if(item.name==='create_reminder'&&Object.keys(args).sort().join('|')==='dueAt|timeZone|title')output=await createReminder(args);
     else if(item.name==='read_reminders'&&Object.keys(args).length===0)output=readReminders();
     else if(item.name==='find_places'&&Object.keys(args).sort().join('|')==='area|query'&&['nearby','explicit'].includes(args.area)&&typeof args.query==='string'&&args.query.trim().length>=3&&args.query.length<=400)output=await findPlaces(args.query,args.area);
+    else if(item.name==='read_closet'&&Object.keys(args).length===0)output=await root.jamesSavedCloset?.()||{status:'unavailable'};
     else if(item.name==='read_trips'&&Object.keys(args).length===0)output=await readTrips();
     else if(item.name==='read_forecast'&&Object.keys(args).sort().join('|')==='country|date|location'&&typeof args.location==='string'&&args.location.length>=2&&args.location.length<=120&&/^[A-Z]{2}$/.test(args.country)&&/^\d{4}-\d{2}-\d{2}$/.test(args.date))output=await readForecast(args);
     else if(item.name==='read_route'&&Object.keys(args).length===0)output=readRoute();
@@ -246,7 +247,7 @@
     else if(item.name==='read_briefing'&&Object.keys(args).length===0){
      output=readBriefing();const candidate=morningOutfitOffer.candidate(s.scope,ui.context(),output);
      s.pendingMorningOutfit=candidate?{candidate,turn}:null;
-     output={...output,wardrobe:{morningOffer:candidate?'available':'not_due',navigation:'wardrobe',closetAccess:'separate_wardrobe_app',outfitPrepared:false}};
+     output={...output,wardrobe:{morningOffer:candidate?'available':'not_due',navigation:'wardrobe',closetAccess:'read_closet',outfitPrepared:false}};
     }
     else if(item.name==='read_calendar'&&Object.keys(args).join('|')==='date'&&/^\d{4}-\d{2}-\d{2}$/.test(args.date))output=await readCalendar(args.date);
     else if(item.name==='open_page'&&Object.keys(args).join('|')==='page'&&typeof args.page==='string')output=await ui.navigate(args.page);
@@ -448,4 +449,3 @@
  }
  root.JamesVoiceSession={acquireDuplexAudioSession,noteInputTranscriptionFailure,sampleInputMetadata,mount,createMorningOutfitOffer,createArcherPlayback};
 })(typeof window==='undefined'?globalThis:window);
-

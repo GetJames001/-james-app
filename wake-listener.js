@@ -19,7 +19,7 @@
    current.onstart=()=>{if(engine===current)status('listening','Listening locally for “Hey James”.');};
    current.onresult=async event=>{
     if(engine!==current||document.hidden||!allowed())return;
-    for(let i=event.resultIndex||0;i<event.results.length;i++){const result=event.results[i];if(!result.isFinal)continue;const text=String(result[0]?.transcript||'').toLowerCase().replace(/[^a-z\s]/g,' ').replace(/\s+/g,' ');if(!/(^|\s)hey james(?:\s|$)/.test(text))continue;
+    for(let i=event.resultIndex||0;i<event.results.length;i++){const result=event.results[i];if(!result.isFinal)continue;const text=String(result[0]?.transcript||'').toLowerCase().replace(/[^a-z\s]/g,' ').replace(/\s+/g,' ');if(!/^hey james(?:\s|$)/.test(text.trim()))continue;
      status('waking','Heard Hey James. Releasing the local microphone…');const released=await stop();if(!wanted||document.hidden||!allowed())return;
      if(!released){status('paused','Microphone handoff could not be confirmed. Tap James to talk.');return;}
      await onWake();return;

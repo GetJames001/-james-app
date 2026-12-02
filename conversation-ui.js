@@ -45,6 +45,14 @@
    if(!loading)loading=loadRuntime().then(([ownerModule,bridgeModule])=>{
     identity=ownerModule.createConversationIdentityOwner({fetch:identityFetch,newOperationId:()=>crypto.randomUUID()});
     bridge=bridgeModule.createConversationBridge({identityOwner:identity,newId:()=>crypto.randomUUID(),navigate,capabilities:{ask:async({text,signal,origin})=>{
+     const schedule=await root.jamesScheduleAnswer?.(text);if(signal.aborted)throw Error('REQUEST_CANCELLED');if(schedule)return schedule;
+     if(/\b(?:my closet|my wardrobe|my clothes|what (?:blazers?|shoes|shirts?|pants|jackets?) do i (?:own|have)|(?:build|make|put together|recommend|suggest|pick) (?:me )?(?:an? |my )?(?:outfit|look)|what should i wear)\b/i.test(text)){
+      const inventory=await root.jamesSavedCloset?.();
+      if(inventory?.status!=='ready')return {answer:'I couldn’t read your saved wardrobe inventory.'};
+      const response=await requestJSON('/api/fast',{method:'POST',credentials:'same-origin',cache:'no-store',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({question:text,closet:inventory,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone})});
+      if(!response.ok)throw Error('WARDROBE_ANSWER_UNAVAILABLE');
+      return await bounded(response.json());
+     }
      const database=await root.jamesDatabaseQuestion?.(text,signal);if(database?.answer)return database;if(signal.aborted)throw Error('REQUEST_CANCELLED');const question=database?.question||text;if(question.length>8192)throw Error('CONTEXT_LIMIT');
      const response=await requestJSON(chooseEndpoint(text),{method:'POST',credentials:'same-origin',cache:'no-store',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({...(origin==='voice'?{responseStyle:'spoken_brief'}:{}),deviceLocation:getLocation(),question:isEmailDraft(text)?question+'\nReturn a draft only, with Subject: on its own line followed by the email body. Omit recipient headers. James handles recipient and attachments separately in its Outlook composer after this step. Do not ask for the recipient or files, or claim the draft was sent.':providerQuestion(question),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone})});
      const data=await bounded(response.json());
