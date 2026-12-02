@@ -1407,3 +1407,7 @@ html[data-theme=light] .james-shell .intel-strip>.briefing-wardrobe{background:#
  padding:.45rem .8rem;border-radius:4px;background:#191710ec;color:#fff6df;text-shadow:none}
 #recipes .cook-cover-footer b{font:500 clamp(.85rem,1.5vw,1.1rem) Georgia,serif}
 @media(max-width:620px){#recipes #cookbookCover .cook-cover-footer{bottom:3%;padding:.3rem .55rem}}
+
+/* Briefing voice keeps controls available without showing a transcript. */
+.james-voice-panel[data-compact="true"]{width:max-content;max-width:min(420px,calc(100vw - 40px));padding:8px 12px;max-height:min(40vh,300px)}
+.james-voice-panel[data-compact="true"] p{margin:0 0 3px}

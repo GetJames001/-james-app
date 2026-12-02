@@ -84,7 +84,12 @@
   connectionSummary.textContent='Connection details · Voice check 7';connectionDetails.append(connectionSummary,connectionReport);connectionDetails.hidden=false;connectionReport.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px';
   launchTalk.type='button';launchTalk.textContent='Start conversation';launchTalk.hidden=true;
   panel.className='james-voice-panel';panel.hidden=true;panel.setAttribute('aria-label','James conversation');
-  status.setAttribute('role','status');transcript.className='james-voice-transcript';transcript.hidden=true;
+  status.setAttribute('role','status');transcript.className='james-voice-transcript';
+  function syncPresentation(){
+   const briefing=!!doc.querySelector?.('#briefing.active')&&doc.body.dataset.wallAmbient!=='true';
+   transcript.hidden=briefing;
+   panel.dataset.compact=String(briefing&&!!session);
+  }
   mute.type=stop.type=interrupt.type='button';mute.textContent='Mute microphone';stop.textContent='Close voice';interrupt.textContent='Stop reply';
   const voiceLabel=doc.createElement('label'),voice=doc.createElement('select'),samples=doc.createElement('a');voiceLabel.textContent='James’s voice ';voice.setAttribute('aria-label','James voice');for(const name of ['marin','coral','shimmer','sage','alloy','ash','ballad','echo','verse','cedar','archer']){const option=doc.createElement('option');option.value=name;option.textContent=name[0].toUpperCase()+name.slice(1);voice.append(option);}try{if([...voice.options].some(o=>o.value===root.localStorage.getItem('james:voice')))voice.value=root.localStorage.getItem('james:voice');}catch{}voice.onchange=()=>{if(session)close('Voice changed. Tap James to reconnect using '+voice.value+'.');try{root.localStorage.setItem('james:voice',voice.value);}catch{}};const updateVoiceDetails=()=>{if(voice.value==='archer'){samples.href='https://runway-static-assets.s3.amazonaws.com/public-model-resources/pier-pledge/voice/Fahco4VZzobUeiPqni1S/3f286c32d9f2d9837ba031facfbd80ad56ee69d58cfdcf44b4aad94b19395532.mp3';samples.textContent='Listen to Archer';note.textContent='Archer uses ElevenLabs speech with James’s existing conversation. A server connection and usage activation are required.';}else{samples.href='https://www.openai.fm/';samples.textContent='Listen to voice samples';note.textContent='AI-generated voice · OpenAI API usage applies separately from Vercel. Voice sessions stop after five minutes.';}};const changeVoice=voice.onchange;voice.onchange=()=>{changeVoice();updateVoiceDetails();};voiceLabel.append(voice);samples.textContent='Listen to voice samples';samples.href='https://www.openai.fm/';samples.target='_blank';samples.rel='noopener noreferrer';const note=doc.createElement('p');note.className='muted';note.textContent='AI-generated voice · OpenAI API usage applies separately from Vercel. Voice sessions stop after five minutes.';const disclosure=doc.createElement('small');disclosure.textContent='AI-generated voice';panel.append(status,connectionDetails,transcript,disclosure,launchTalk,mute,interrupt,stop);doc.body.append(panel);const settings=doc.createElement('dialog'),settingsTitle=doc.createElement('h2'),settingsClose=doc.createElement('button');settings.setAttribute('aria-label','James voice settings');settings.className='james-voice-settings';settingsTitle.textContent='James voice';settingsClose.type='button';settingsClose.textContent='Close settings';settingsClose.onclick=()=>settings.close();settings.append(settingsTitle,voiceLabel,samples,note,settingsClose);doc.body.append(settings);updateVoiceDetails();if(settingsButton)settingsButton.onclick=()=>settings.showModal();
   function failureMessage(code){
@@ -119,9 +124,9 @@
   // Never retain audio, transcripts, account IDs or device labels here.
   function diagnostic(s){return {build:'voice-check-7',active:!!s,phase:s?.phase||'idle',speechDetected:s?.heardSpeech===true,providerEvents:{...(s?.providerEvents||{})},inputTranscription:s?.inputTranscription||null,audioPackets:s?.audioPackets??null,inputProgress:s?.inputProgress||null,providerVad:s?.providerVad||null,lastResearchDurationMs:s?.lastResearchDurationMs??null,connectionState:s?.pc?.connectionState||null,channelState:s?.channel?.readyState||null,microphone:s?.stream?.getAudioTracks().map(track=>({state:track.readyState||'unknown',enabled:track.enabled,muted:track.muted===true}))||[]};}
   function close(message=defaultCloseMessage){
-   const s=session;if(s)lastDiagnostic={...diagnostic(s),active:false,closedAt:new Date().toISOString(),reason:message};session=null;++serial;
+   const s=session;if(s)lastDiagnostic={...diagnostic(s),active:false,closedAt:new Date().toISOString(),reason:message};session=null;++serial;syncPresentation();
    if(s){s.closed=true;s.speech?.cancel();s.coordinator?.detach();s.controller.abort();clearTimeout(s.timer);clearTimeout(s.startup);clearTimeout(s.maximum);clearTimeout(s.linkTimer);clearInterval(s.check);clearInterval(s.inputCheck);s.stream?.getTracks().forEach(track=>track.stop());s.channel?.close();s.pc?.close();s.audio.pause();s.audio.srcObject=null;s.releaseAudioSession?.();ui.detachVoice?.(s.adapter);}
-   connectionDetails.hidden=false;if(lastDiagnostic)connectionReport.textContent=JSON.stringify(lastDiagnostic,null,2);if(message!==defaultCloseMessage){panel.hidden=false;connectionDetails.open=false;}
+   connectionDetails.hidden=false;if(lastDiagnostic)connectionReport.textContent=JSON.stringify(lastDiagnostic,null,2);if(message!==defaultCloseMessage){panel.hidden=false;connectionDetails.open=true;}
    state('idle',message);if(message===defaultCloseMessage)panel.hidden=true;launchTalk.textContent='Reconnect to James';launchTalk.hidden=message===defaultCloseMessage;if(doc.body.dataset.wallAmbient==='true')panel.hidden=true;mute.disabled=interrupt.disabled=true;stop.textContent='Dismiss';
   }
   // Metadata only: no microphone recording or transcript is retained by this check.
@@ -185,7 +190,7 @@
    if(['session.created','input_audio_buffer.speech_started','input_audio_buffer.speech_stopped','input_audio_buffer.committed','response.created','response.done','conversation.item.input_audio_transcription.failed','conversation.item.input_audio_transcription.completed','error'].includes(e.type)){s.providerEvents||={};s.providerEvents[e.type]=(s.providerEvents[e.type]||0)+1;connectionReport.textContent=JSON.stringify(diagnostic(s),null,2);}
    if(e.type==='session.created'||e.type==='session.updated'){const vad=e.session?.audio?.input?.turn_detection;s.providerVad=['server_vad','semantic_vad'].includes(vad?.type)?vad.type:vad===null?'disabled':'unknown';connectionReport.textContent=JSON.stringify(diagnostic(s),null,2);}
    if(e.type==='session.created'){
-    if(s.ready)return;s.ready=true;s.readyAt=Date.now();s.inputCheck=setInterval(()=>void checkInput(s),5000);
+    if(s.ready)return;s.ready=true;s.readyAt=Date.now();panel.hidden=false;s.inputCheck=setInterval(()=>void checkInput(s),5000);
     clearTimeout(s.startup);s.maximum=setTimeout(()=>close('Five-minute voice session ended. Tap James to continue.'),300000);
     context(s);for(const item of s.history)send(s,{type:'conversation.item.create',item:{type:'message',role:item.role==='User'?'user':'assistant',content:[{type:item.role==='User'?'input_text':'output_text',text:item.text}]}});
     state('listening','Listening — speak naturally. You can interrupt James.');
@@ -228,9 +233,9 @@
   async function start(options){
    const prompt=typeof options?.prompt==='string'?options.prompt.slice(0,1000):null;
    if(session){if(prompt&&session.ready){stopReply();void session.coordinator.submitTyped(prompt);return;}close();if(!prompt)return;}
-   launchTalk.hidden=true;connectionDetails.hidden=false;connectionDetails.open=false;connectionReport.textContent='Waiting for microphone and connection…';panel.hidden=true;mute.disabled=interrupt.disabled=false;mute.textContent='Mute microphone';mute.setAttribute('aria-pressed','false');stop.textContent='Close voice';transcript.textContent='';
+   launchTalk.hidden=true;connectionDetails.hidden=false;connectionDetails.open=false;connectionReport.textContent='Waiting for microphone and connection…';panel.hidden=options?.fromWake===true&&!!doc.querySelector?.('#briefing.active')&&doc.body.dataset.wallAmbient!=='true';mute.disabled=interrupt.disabled=false;mute.textContent='Mute microphone';mute.setAttribute('aria-pressed','false');stop.textContent='Close voice';transcript.textContent='';
    if(!media?.getUserMedia||!Peer){panel.hidden=false;state('idle','Live voice is unavailable in this browser. You can still type to James.');return;}
-   const s={voice:voice.value,initialPrompt:prompt,id:++serial,controller:new AbortController(),audio:doc.createElement('audio'),turn:0,calls:new Set(),closed:false,responding:false,userText:'',replyText:''};session=s;
+   const s={voice:voice.value,initialPrompt:prompt,id:++serial,controller:new AbortController(),audio:doc.createElement('audio'),turn:0,calls:new Set(),closed:false,responding:false,userText:'',replyText:''};session=s;syncPresentation();
    s.audio.autoplay=true;s.audio.muted=true;s.audio.setAttribute('playsinline','');
    s.adapter={subscribeTurn:()=>()=>{},end:()=>{if(current(s))close();},interruptReply:()=>{if(current(s))s.coordinator?.interrupt();}};
    state('connecting','Connecting to James…');
@@ -294,6 +299,7 @@
   root.addEventListener('james-conversation-ended',()=>close('Conversation ended.'));
   root.addEventListener('pagehide',()=>close());
   doc.addEventListener('visibilitychange',()=>{if(doc.hidden&&session)close('Voice paused while James was in the background. Tap James to reconnect.');});
+  root.addEventListener('james:page-changed',syncPresentation);syncPresentation();
   state('idle');return {start,close,stopReply,showExternalLaunch,active:()=>!!session,diagnostics:()=>session?diagnostic(session):lastDiagnostic?{...lastDiagnostic,microphone:lastDiagnostic.microphone.map(track=>({...track}))}:diagnostic(null)};
  }
  root.JamesVoiceSession={acquireDuplexAudioSession,noteInputTranscriptionFailure,sampleInputMetadata,mount,createMorningOutfitOffer,createArcherPlayback};

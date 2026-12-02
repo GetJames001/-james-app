@@ -57,7 +57,7 @@ test('voice keeps Briefing uncovered while connecting and shows only actionable 
  const fs=require('node:fs'),vm=require('node:vm');
  const doc=new EventTarget();
  const node=()=>({children:[],dataset:{},style:{},options:[],append(...children){this.children.push(...children);this.options.push(...children);},setAttribute(){},pause(){}});
- doc.createElement=node;doc.body=node();doc.hidden=false;
+ doc.createElement=node;doc.body=node();doc.hidden=false;doc.querySelector=selector=>selector==='#briefing.active'?{}:null;
  const root=Object.assign(new EventTarget(),{navigator:{},jamesWallDisplay:{pauseWake:async()=>true}});
  let calls=0;
  vm.runInNewContext(fs.readFileSync(require.resolve('../voice-session'),'utf8'),{window:root,fetch,CustomEvent,AbortController,clearTimeout,clearInterval});
@@ -66,6 +66,6 @@ test('voice keeps Briefing uncovered while connecting and shows only actionable 
  const panel=doc.body.children[0],transcript=panel.children.find(child=>child.className==='james-voice-transcript');
  await voice.start({fromWake:true,prompt:'What is on my schedule?'});
  assert.equal(calls,1);assert.equal(voice.active(),false);
- assert.equal(panel.hidden,false);assert.equal(transcript.hidden,true);
+ assert.equal(panel.hidden,false);assert.equal(transcript.hidden,true);assert.equal(panel.children[1].open,true);
  assert.match(panel.children[0].textContent,/Allow microphone access/);
 });
