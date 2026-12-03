@@ -55,3 +55,46 @@ test('Chicago acceptance replay: two inboxes, one itinerary, verified follow-up,
  assert.deepEqual(trip.stops.slice(3),['Hotel: Synthetic QA Hotel','Pickup: Terminal 2']);
  assert.ok(!JSON.stringify(trip).includes('TEST42'));
 });
+
+test('private receiver saves one trip from quoted text without decorative image labels', async () => {
+ const {runOnce}=require('../lib/travel/scoped-replay.cjs');
+ const plain=body.split('\r\n').filter(line=>!line.startsWith('[')).map(line=>'> '+line).join('\r\n');
+ const pickup='The shuttle leaves at 7:45 AM. Shuttle from the hotel to the office.';
+ const messages=['first','second'];
+ const {createReader}=require('../lib/google/gmail-mail.js');
+ const {SCOPE}=require('../lib/google/gmail-connect.js');
+ const read=createReader({env:{KV_REST_API_URL:'https://store.invalid',VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'fixture'},
+  identity:()=>owner,fetchImpl:async url=>{
+   if(url==='https://store.invalid')return Response.json({result:JSON.stringify({scope:SCOPE,refreshToken:'fixture'})});
+   if(url==='https://oauth2.googleapis.com/token')return Response.json({access_token:'fixture'});
+   const id=new URL(url).pathname.split('/').pop();assert.ok(messages.includes(id));
+   const content=(id==='second'?pickup+'\n':'')+plain;
+   return Response.json({id,labelIds:['INBOX'],internalDate:'1796058000000',payload:{mimeType:'multipart/alternative',
+    parts:[{mimeType:'text/plain',body:{data:Buffer.from(content).toString('base64url')}}]}});
+  }});
+ let receipt=null, writes=0;
+ const result=await runOnce({owner,ids:messages,
+  command:async ([,key,value,condition])=>{
+   if(condition==='NX'&&receipt!==null)return null;
+   receipt=value;return 'OK';
+  },
+  read,
+  store:{upsert:async (_,candidate)=>{
+   writes++;
+   assert.equal(candidate.values.flights.length,2);
+   assert.match(candidate.values.flights[0],/AA 3015/);
+   assert.match(candidate.values.flights[1],/AA 3081/);
+   assert.equal(candidate.values.pickup,'Hotel to office shuttle · 7:45 AM Central Time');
+   return 'created';
+  }}});
+ assert.equal(writes,1);assert.equal(result,receipt);assert.equal(receipt,'created');
+});
+
+test('private reader records a safe failure stage and never repeats a claimed read',async()=>{
+ const {runOnce}=require('../lib/travel/scoped-replay.cjs');
+ let claimed=false,reads=0;
+ const args={ids:['first','second'],owner,command:async()=>{if(claimed)return null;claimed=true;return 'OK';},
+  read:async()=>{reads++;throw Error('private provider content');}};
+ await assert.rejects(runOnce(args),e=>e.travelStage==='message_read'&&e.messageNumber===1&&!String(e).includes('private provider content'));
+ assert.equal(await runOnce(args),'already_claimed');assert.equal(reads,1);
+});

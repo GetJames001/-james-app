@@ -25,9 +25,10 @@ test('worker recognizes an overlap only when the receiver confirms it',async()=>
  }
 });
 
+const qaHost='james-isolated-qa-1bd8f93-git-private-itinerary-fixture-james-cb7a.vercel.app';
 const qaEnv={...env,JAMES_MAIL_BACKGROUND_SCOPE:'travel-qa',
- VERCEL_PROJECT_ID:'prj_xV5D6jff7kSCiL5UYDpO88J7NefH',VERCEL_GIT_COMMIT_REF:'release/builder9-completion',
- VERCEL_BRANCH_URL:receiver.QA_HOST,JAMES_TRAVEL_QA_BRANCH_URL:receiver.QA_HOST,
+ VERCEL_PROJECT_ID:'prj_xV5D6jff7kSCiL5UYDpO88J7NefH',VERCEL_GIT_COMMIT_REF:'qa/private-itinerary-capture',
+ VERCEL_BRANCH_URL:qaHost,JAMES_TRAVEL_QA_BRANCH_URL:qaHost,
  JAMES_TRAVEL_QA_REPLAY_ENABLED:'true',JAMES_TRAVEL_QA_APPROVED_GMAIL_ID:'synthetic-message',
  JAMES_TRAVEL_QA_APPROVED_SENDER:'qa@example.invalid',KV_REST_API_URL:'https://qa.example.invalid',
  JAMES_TRAVEL_QA_KV_URL:'https://qa.example.invalid',JAMES_TRAVEL_EVERYDAY_KV_URL:'https://everyday.example.invalid'};
@@ -35,10 +36,10 @@ const qaEnv={...env,JAMES_MAIL_BACKGROUND_SCOPE:'travel-qa',
 test('QA worker and receiver agree on the isolated destination and host-bound signature',async()=>{
  let runs=0;
  const receive=receiver.createHandler({env:qaEnv,now:()=>now,identity:()=> 'synthetic-owner',log:()=>{},
-  command:async c=>c[0]==='EVAL'?1:'OK',run:async req=>{assert.equal(req.headers.host,receiver.QA_HOST);runs++;return {partial:false};}});
- const config={CRON_SECRET:'c'.repeat(40),JAMES_MAIL_WORKER_PRIVATE_KEY:privateKey.export({type:'pkcs8',format:'pem'}),JAMES_MAIL_WORKER_SCOPE:'travel-qa'};
+  command:async c=>c[0]==='EVAL'?1:'OK',run:async req=>{assert.equal(req.headers.host,qaHost);runs++;return {partial:false};}});
+ const config={CRON_SECRET:'c'.repeat(40),JAMES_MAIL_WORKER_PRIVATE_KEY:privateKey.export({type:'pkcs8',format:'pem'}),JAMES_MAIL_WORKER_SCOPE:'travel-qa',JAMES_TRAVEL_QA_BRANCH_URL:qaHost};
  const send=worker.createHandler({env:config,now:()=>now,fetchImpl:async(url,options)=>{
-  assert.equal(url,'https://'+receiver.QA_HOST+receiver.PATH);
+  assert.equal(url,'https://'+qaHost+receiver.PATH);
   const result=response();await receive({method:options.method,headers:{...options.headers,host:new URL(url).host},body:options.body,query:{}},result);
   return {ok:result.code===200,status:result.code,json:async()=>result.body};
  }});
@@ -48,7 +49,7 @@ test('QA worker and receiver agree on the isolated destination and host-bound si
 
 test('QA receiver refuses mismatched project, branch, host, storage and missing replay pin before writes',async()=>{
  for(const override of [
-  {VERCEL_ENV:'production'},{VERCEL_PROJECT_ID:'everyday-project'},
+  {VERCEL_GIT_COMMIT_REF:'release/builder9-completion'},{VERCEL_ENV:'production'},{VERCEL_PROJECT_ID:'everyday-project'},
   {VERCEL_GIT_COMMIT_REF:'fix/calendar-refresh-diagnosis-20261031'},
   {VERCEL_BRANCH_URL:receiver.HOST},{JAMES_TRAVEL_QA_BRANCH_URL:receiver.HOST},
   {KV_REST_API_URL:qaEnv.JAMES_TRAVEL_EVERYDAY_KV_URL},
@@ -56,14 +57,14 @@ test('QA receiver refuses mismatched project, branch, host, storage and missing 
   {JAMES_TRAVEL_QA_APPROVED_GMAIL_ID:''},{JAMES_TRAVEL_QA_REPLAY_ENABLED:''},
   {JAMES_MAIL_BACKGROUND_SCOPE:'typo'}
  ]){
-  const req=request();req.headers.host=receiver.QA_HOST;const res=response();
+  const req=request();req.headers.host=qaHost;const res=response();
   await receiver.createHandler({env:{...qaEnv,...override},command:async()=>assert.fail('storage accessed'),run:async()=>assert.fail('scan ran')})(req,res);
   assert.equal(res.code,404);
  }
 });
 
 test('an everyday worker signature cannot authorize the QA receiver',async()=>{
- const req=request();req.headers.host=receiver.QA_HOST;const res=response();
+ const req=request();req.headers.host=qaHost;const res=response();
  await receiver.createHandler({env:qaEnv,now:()=>now,command:async()=>assert.fail('storage accessed')})(req,res);
  assert.equal(res.code,401);
 });
@@ -72,8 +73,8 @@ test('internal scan retains the validated QA host instead of substituting the ol
  const previous={email:process.env.JAMES_AUTH_EMAIL,secret:process.env.JAMES_SESSION_SECRET};
  process.env.JAMES_AUTH_EMAIL='qa@example.invalid';process.env.JAMES_SESSION_SECRET='synthetic-session-secret-for-local-check';
  try{
-  const result=await receiver.invokeScan({headers:{host:receiver.QA_HOST}},async(req,res)=>{
-   assert.equal(req.headers.host,receiver.QA_HOST);assert.equal(req.headers.origin,'https://'+receiver.QA_HOST);
+  const result=await receiver.invokeScan({headers:{host:qaHost}},async(req,res)=>{
+   assert.equal(req.headers.host,qaHost);assert.equal(req.headers.origin,'https://'+qaHost);
    res.status(200).json({saved:true,partial:false,revision:1});
   });assert.deepEqual(result,{partial:false,revision:1});
  }finally{
