@@ -1,14 +1,21 @@
 {
-  "functions": {
-    "api/gateway.js": {
-      "includeFiles": "{*.html,*.js,*.mjs,*.css,*.png,assets/**/*.png,assets/meteocons/*/*.svg,assets/orb/*.svg,assets/scenes/*.mp4,assets/scenes/*.jpg,assets/lifestyle/*,workbench/**/*.js,workbench/**/*.mjs,workbench/**/*.css,workbench/**/*.svg}",
-      "maxDuration": 120
-    }
-  },
-  "routes": [
+  "headers": [
     {
-      "src": "^/(.*)$",
-      "dest": "/api/gateway?path=$1"
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex, nofollow, noarchive"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'self'; frame-ancestors 'self'; img-src 'self' data:"
+        }
+      ]
     }
-  ]
+  ],
+  "framework": null,
+  "buildCommand": "true",
+  "installCommand": "true",
+  "outputDirectory": "qa-flight-preview"
 }
