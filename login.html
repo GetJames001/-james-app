@@ -135,8 +135,9 @@
           const src=node.getAttribute('src');
           if(!src)return [];
           const url=new URL(src,location.origin+'/');
-          if(url.origin!==location.origin||!appScriptPaths.has(url.pathname)||url.search||url.hash)return [];
-          return [{src:url.pathname,type:node.getAttribute('type')}];
+          const allowedVersion=(url.pathname==='/app.js'||url.pathname==='/calendar-sync.js')&&url.search==='?v=flight-card-v1';
+          if(url.origin!==location.origin||!appScriptPaths.has(url.pathname)||url.hash||(url.search&&!allowedVersion))return [];
+          return [{src:url.pathname+url.search,type:node.getAttribute('type')}];
         });
         // Fetch only authenticated, allowlisted assets concurrently. Execute scripts
         // in their original sequential order after stylesheet readiness.
