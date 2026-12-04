@@ -16,6 +16,48 @@
   function validInstant(value) {
     return typeof value==='string' && validDateOnly(value.slice(0,10)) && /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
   }
+  function displayedFlight(event) {
+    if (!event || event.allDay || !validInstant(event.start) || !validInstant(event.end) || Date.parse(event.end)<=Date.parse(event.start)) return null;
+    const title=String(event.title||'').trim();
+    const designator=title.match(/\b([A-Z][A-Z0-9]|[0-9][A-Z])\s*[- ]?\s*(\d{1,4})(?![A-Za-z0-9])/);
+    if (!designator || !(/^flight\b/i.test(title) || /(?:→|\bfrom\b.+\bto\b)/i.test(title))) return null;
+    const route=title.match(/\bfrom\s+([A-Za-z][A-Za-z .'-]+?)\s+to\s+([A-Za-z][A-Za-z .'-]+)\s*$/i) || title.slice((designator.index||0)+designator[0].length).match(/:\s*([^→]+?)\s*→\s*(.+?)\s*$/);
+    const ends=route?.slice(1).map(part=>part.trim().replace(/\s+/g,' ')) || [];
+    const routeType=ends.length===2 && ends.every(part=>/^[A-Z]{3}$/.test(part)) ? 'airport' : ends.length===2 ? 'named' : '';
+    return {key:JSON.stringify([designator[1],Number(designator[2]),Date.parse(event.start),Date.parse(event.end)]),routeType,route:ends.map(part=>part.toLowerCase()).join('>'),title};
+  }
+  function displayCalendarEvents(sourceEvents) {
+    const buckets=new Map();
+    const info=sourceEvents.map((event,index)=>{
+      const flight=displayedFlight(event);
+      if(flight){if(!buckets.has(flight.key))buckets.set(flight.key,[]);buckets.get(flight.key).push({event,index,flight});}
+      return flight;
+    });
+    return sourceEvents.flatMap((event,index)=>{
+      const flight=info[index];if(!flight)return [event];
+      const bucket=buckets.get(flight.key);
+      // If the source records explicitly disagree, keep each visible.
+      const conflicted=['airport','named'].some(kind=>new Set(bucket.filter(row=>row.flight.routeType===kind).map(row=>row.flight.route)).size>1);
+      if(conflicted || bucket.length===1)return [{...event,displayFlight:true}];
+      if(bucket[0].index!==index)return [];
+      const representative=bucket.find(row=>row.flight.routeType==='named') || bucket.find(row=>row.flight.routeType==='airport') || bucket[0];
+      return [{...representative.event,displayFlight:true,displaySourceCount:bucket.length}];
+    });
+  }
+  function flightCardTitle(event, fallback) {
+    const title=String(event?.title || fallback || '');
+    if(!event?.displayFlight)return title;
+    const compact=title.match(/^[^:]{0,48}?\b([A-Z0-9]{2})\s*-?\s*(\d{1,4})\s*:\s*(.+?\s*→\s*.+)$/);
+    return compact?`${compact[1]} ${compact[2]} · ${compact[3]}`:title;
+  }
+  function flightTimeLabel(event, timeZone) {
+    if(!event?.displayFlight || !validInstant(event.start) || !validInstant(event.end))return '';
+    const start=new Date(event.start),end=new Date(event.end);
+    const days=new Intl.DateTimeFormat('en-US',{timeZone,year:'numeric',month:'numeric',day:'numeric'});
+    const date=days.format(start)===days.format(end)?{}:{month:'short',day:'numeric'};
+    const clock=new Intl.DateTimeFormat('en-US',{...date,timeZone,hour:'numeric',minute:'2-digit',timeZoneName:'short'});
+    return `${clock.format(start)} – ${clock.format(end)}`;
+  }
   function eventsForDay(sourceEvents, now = new Date()) {
     const date=localDay(now), start=new Date(now.getFullYear(),now.getMonth(),now.getDate()), end=new Date(now.getFullYear(),now.getMonth(),now.getDate()+1);
     const timed=[],allDay=[];let invalidCount=0;
@@ -102,5 +144,6 @@
       isPolling(){return controller?controller.isPolling():false;}
     };
   }
-  return {appointmentDays,eventsForDay,mergePartial,readCalendar,createCalendarRefreshController};
+  return {appointmentDays,eventsForDay,displayCalendarEvents,flightCardTitle,flightTimeLabel,mergePartial,readCalendar,createCalendarRefreshController};
 });
+

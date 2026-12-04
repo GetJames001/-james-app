@@ -556,9 +556,9 @@ function openCalendarEvent(row) {
   panel(Array.isArray(row)&&row[4]==='travel'?'TRAVEL':'APPOINTMENT',title,'');
   const body=$('#panelBody'),detail=document.createElement('div');detail.className='panel-item calendar-event-details';
   const time=document.createElement('b');
-  time.textContent=event?.allDay?'All day':event?.start&&event?.end
+  time.textContent=JamesCalendarSync.flightTimeLabel(event)||(event?.allDay?'All day':event?.start&&event?.end
     ? `${new Date(event.start).toLocaleString()} – ${new Date(event.end).toLocaleString()}`
-    : Array.isArray(row)?`${pretty(row[0])}–${pretty(row[1])}`:'Time unavailable';
+    : Array.isArray(row)?`${pretty(row[0])}–${pretty(row[1])}`:'Time unavailable');
   detail.append(time);
   const addField=(heading,value)=>{
     if(typeof value!=='string'||!value.trim())return;
@@ -567,6 +567,7 @@ function openCalendarEvent(row) {
   };
   addField('Location',event?.location || (Array.isArray(row)?row[3]:''));
   addField('Calendar',event?.calendarName || 'Google Calendar');
+  if (event?.displaySourceCount>1) addField('Matching calendar entries',String(event.displaySourceCount)+' (none removed)');
   addField('Description and agenda',event?.description);
   if(Array.isArray(event?.links)&&event.links.length){
     const section=document.createElement('section'),label=document.createElement('strong'),list=document.createElement('ul');
@@ -635,9 +636,9 @@ function renderAppointmentView(){
     const heading=document.createElement('h4');heading.id='appointment-day-'+day.date;group.setAttribute('aria-labelledby',heading.id);heading.className='appointment-day-heading';heading.textContent=label(day.day);group.append(heading);
     const trips=window.jamesTripCalendar?.tripsOn(day.date) || [];
     for(const trip of trips) group.append(window.jamesTripCalendar.tripLink(trip));
-    const result=JamesCalendarSync.eventsForDay(liveEvents,day.day);
+    const result=JamesCalendarSync.eventsForDay(JamesCalendarSync.displayCalendarEvents(liveEvents),day.day);
     for(const event of result.allDay){const article=document.createElement('article'),time=document.createElement('div'),details=document.createElement('div'),title=document.createElement('h4'),source=document.createElement('p');time.textContent='All day';title.textContent=event.title;source.textContent=event.calendarName||'Google Calendar';details.append(title,source);const button=document.createElement('button');button.type='button';button.textContent='Open';button.onclick=()=>openCalendarEvent(event);article.append(time,details,button);group.append(article);}
-    for(const event of result.timed){const article=document.createElement('article'),time=document.createElement('div'),details=document.createElement('div'),title=document.createElement('h4'),location=document.createElement('p'),button=document.createElement('button');time.textContent=pretty(event[0]);title.textContent=event[2];location.textContent=event[3];details.append(title,location);button.textContent='Open';button.onclick=()=>openCalendarEvent(event);article.append(time,details,button);group.append(article);}
+    for(const event of result.timed){const article=document.createElement('article'),time=document.createElement('div'),details=document.createElement('div'),title=document.createElement('h4'),location=document.createElement('p'),button=document.createElement('button');time.textContent=JamesCalendarSync.flightTimeLabel(event[5])||pretty(event[0]);title.textContent=JamesCalendarSync.flightCardTitle(event[5],event[2]);location.textContent=event[3];details.append(title,location);button.textContent='Open';button.onclick=()=>openCalendarEvent(event);article.append(time,details,button);group.append(article);}
     if(!trips.length&&!result.timed.length&&!result.allDay.length){const empty=document.createElement('p');empty.textContent=calendarSyncState.hasData&&calendarSyncState.complete&&calendarSyncState.state==='fresh'?'No events returned for this date from the selected Google calendars.':'No events available for this date; the schedule is not verified.';group.append(empty);}
   }
 }
@@ -651,7 +652,7 @@ function buildCalendar(){
     if(e[4]==='open' || mins(e[1])<=0 || mins(e[0])>=720)return;
     const button=document.createElement('button');button.className=`event ${e[4] || ''}`;button.dataset.eventIndex=index;
     if(e[4]==='travel'){button.setAttribute('aria-label',e[3]);button.title=e[3];}
-    else {const title=document.createElement('b'),location=document.createElement('small');title.textContent=e[2];location.textContent=e[3];button.append(title,location);}
+    else {const title=document.createElement('b'),location=document.createElement('small');title.textContent=JamesCalendarSync.flightCardTitle(e[5],e[2]);location.textContent=e[3];button.append(title);const timing=JamesCalendarSync.flightTimeLabel(e[5]);if(timing){const label=document.createElement('small');label.textContent=timing;button.append(label);button.title=e[2]+' · '+timing;}button.append(location);}
     button.onclick=()=>openCalendarEvent(e);c.append(button);
   });
   const marker=document.createElement('div');marker.className='now';c.append(marker);relayoutCalendar({force:true,allowHidden:true});
@@ -856,7 +857,7 @@ if (highConsequenceShouldI) return true;
   return councilSignals.some(signal => q.includes(signal));
 }
 function renderCalendarDay() {
-  const selected=JamesCalendarSync.eventsForDay(liveEvents,new Date());
+  const selected=JamesCalendarSync.eventsForDay(JamesCalendarSync.displayCalendarEvents(liveEvents),new Date());
   displayedCalendarDate=selected.date;briefingEvents=selected.timed;events=briefingEvents;
   window.liveEvents=liveEvents;window.dispatchEvent(new Event("james:calendar-updated"));window.briefingEvents=briefingEvents;window.allDayEvents=selected.allDay;
   if(selected.invalidCount)calendarSyncState.complete=false;
@@ -2118,4 +2119,5 @@ document.addEventListener('DOMContentLoaded',()=>{
 document.addEventListener('DOMContentLoaded',()=>{const dialog=$('#connectionSettings');$('#connectionsSettingsOpen').onclick=()=>dialog.showModal();});
 
 document.addEventListener('DOMContentLoaded',()=>{const guide=$('#jamesGuide');$('#guideOpen').onclick=()=>{for(const chapter of guide.querySelectorAll('details[open]'))chapter.open=false;guide.showModal();guide.scrollTop=0;openAttentionSavedView();};});
+
 
