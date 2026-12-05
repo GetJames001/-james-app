@@ -1,4 +1,25 @@
 'use strict';
+function cookbookCategory(recipe) {
+ const categories={
+  entrees:/^(?:main(?: course| dish| dishes)?|entr(?:ee|ees)|dinner|main meal)$/,
+  sides:/^(?:side(?: dish| dishes)?|vegetable sides?)$/,
+  desserts:/^(?:dessert|desserts|sweets)$/,
+  beverages:/^(?:beverages?|drinks?|cocktails?|mocktails?|smoothies?)$/
+ };
+ const tags=[recipe?.category,recipe?.recipeCategory].flat(2).filter(value=>typeof value==='string');
+ const matches=new Set();
+ for(const tag of tags)
+  for(const part of tag.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().split(/[,;/|]/))
+   for(const [key,test] of Object.entries(categories))if(test.test(part.trim()))matches.add(key);
+ if(matches.size>1)return 'other';
+ if(matches.size===1)return [...matches][0];
+ const title=String(recipe?.title||'').toLowerCase();
+ if(/\b(?:cake|cheesecake|brownies?|cookies?|cobbler|custard|ice cream|chocolate mousse|dessert)\b/.test(title))return 'desserts';
+ if(/\b(?:cocktail|mocktail|smoothie|lemonade|margarita|martini|mojito|sangria|iced tea|iced coffee)\b/.test(title))return 'beverages';
+ if(/\b(?:brussels sprouts|collard greens|candied yams|mashed potatoes|stuffing bites|roasted carrots|roasted peppers)\b/.test(title))return 'sides';
+ if(/\b(?:gumbo|ragu|lasagna|casserole|pot roast|chicken parmesan)\b/.test(title))return 'entrees';
+ return 'other';
+}
 function mountMagazine({list,read,save}){
  const el=id=>document.getElementById(id);
  const tag=(name,text)=>{const node=document.createElement(name);node.textContent=text;return node;};
@@ -15,10 +36,33 @@ function mountMagazine({list,read,save}){
    'Arrange on the baking sheet. Bake for about 20–25 minutes, until the bacon is cooked through. Drain briefly before serving.']
  };
  const safeRecipe=row=>{try{return typeof row.title==='string'&&row.title.trim()&&row.title.length<=200&&typeof row.publisher==='string'&&row.publisher.length<=100&&new URL(row.url).protocol==='https:';}catch{return false;}};
- let pages=[gumbo],current=0,bookRequest=0;
+ let pages=[gumbo],current=0,bookRequest=0,category='all';
+ const categoryButtons=[...document.querySelectorAll('[data-cook-category]')];
+ const visiblePages=()=>pages.reduce((indices,recipe,index)=>{
+  if(category==='all'||cookbookCategory(recipe)===category)indices.push(index);
+  return indices;
+ },[]);
+ function updateCategory(next){
+  category=next;
+  const visible=visiblePages();
+  if(!visible.includes(current))current=visible[0]??-1;
+  categoryButtons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.cookCategory===category)));
+ }
  const suffix='.james-recipe.json';
  function drawBook(){
-  const recipe=pages[current],isGumbo=recipe.url===gumbo.url,paper=el('bookPage');
+  const recipe=pages[current],paper=el('bookPage'),visible=visiblePages(),position=visible.indexOf(current);
+  el('cookCount').textContent=pages.length+(pages.length===1?' recipe':' recipes');
+  el('bookPosition').textContent=visible.length?(position+1)+' / '+visible.length:'0 recipes';
+  el('bookPrev').disabled=position<=0;el('bookNext').disabled=position<0||position===visible.length-1;
+  el('cookWithJames').disabled=!recipe;
+  if(!recipe){
+   const name=categoryButtons.find(button=>button.dataset.cookCategory===category)?.textContent;
+   paper.replaceChildren(tag('h3',name||'Recipes'),tag('p','No saved recipes in this category yet.'));
+   el('bookPhoto').hidden=true;
+   paper.parentElement.classList.add('source-only');
+   return;
+  }
+  const isGumbo=recipe.url===gumbo.url;
   paper.replaceChildren(tag('h3',recipe.title),tag('small',recipe.publisher));
   if(isGumbo||Array.isArray(recipe.ingredients)&&Array.isArray(recipe.steps)){
    const ingredients=tag('ul','');
@@ -41,8 +85,6 @@ function mountMagazine({list,read,save}){
   photo.alt=recipe.photoCredit?recipe.title+' — '+recipe.photoCredit:photo.alt;
   if(recipe.photoCredit)paper.append(tag('small',recipe.photoCredit));
   paper.parentElement.classList.toggle('source-only',photo.hidden);
-  el('cookCount').textContent=pages.length+(pages.length===1?' recipe':' recipes');
-  el('bookPosition').textContent=(current+1)+' / '+pages.length;el('bookPrev').disabled=current===0;el('bookNext').disabled=current===pages.length-1;
  }
  let repairing=false,repaired=false;
  async function repairLinks(items){
@@ -84,17 +126,20 @@ function mountMagazine({list,read,save}){
    if(readable.has('https://mycoffeehasbutter.com/cajun-chicken-and-sausage-gumbo'))readable.delete(gumbo.url);
    pages=[...readable.values()];
    if(ideasReady)renderIdeas();
-   let savedPins=el('cookSavedPins');
-   if(!savedPins){savedPins=tag('details','');savedPins.id='cookSavedPins';el('cookbookCover').after(savedPins);}
+   const savedPins=el('cookSavedPins');
    const imported=new Set(pages.flatMap(row=>[row.url,row.pinUrl,row.sourceUrl].filter(Boolean).map(recipeKey)));
    const pending=[...pins.values()].filter(row=>![row.url,row.pinUrl].some(url=>url&&imported.has(recipeKey(url))));
-   savedPins.hidden=!pending.length;
-   savedPins.replaceChildren(tag('summary','Links awaiting a full recipe ('+pending.length+')'));
-   for(const item of pending)savedPins.append(link(item.title,item.url));
+   const importsVerified=Array.isArray(imports.items);
+   savedPins.replaceChildren(tag('summary',importsVerified?'Pending Recipes ('+pending.length+')':'Pending Recipes'));
+   if(pending.length){
+    savedPins.append(tag('p','Saved links without full ingredients and steps.'));
+    for(const item of pending)savedPins.append(link(item.title,item.url));
+   }else if(importsVerified)savedPins.append(tag('p','No saved recipe links are pending.'));
+   if(!importsVerified)savedPins.append(tag('p','Some saved recipe links could not be checked.'));
    if(!repairing && !repaired && pending.some(item=>item.kind==='saved-pin')){
     repaired=true;void repairLinks(pending);
    }
-   current=Math.max(0,pages.findIndex(row=>row.url===selected));drawBook();el('bookNotice').textContent='';
+   current=pages.findIndex(row=>row.url===selected);updateCategory(category);drawBook();el('bookNotice').textContent='';
   }catch{if(generation===bookRequest)el('bookNotice').textContent='Saved recipes could not be refreshed.';}
  }
  const boardOrigin='https://aaru-working-review.aglow-ox-8353.chatgpt.site';
@@ -153,8 +198,13 @@ function mountMagazine({list,read,save}){
   reader.scrollTop=0;
  }
  el('cookbookCover').onclick=openCookbook;
+ categoryButtons.forEach(button=>button.onclick=()=>{
+  updateCategory(button.dataset.cookCategory);
+  drawBook();reader.scrollTop=0;
+ });
  window.jamesRecipes=window.JamesRecipeGuide.create(()=>{
   const recipe=pages[current];
+  if(!recipe)return null;
   return {...recipe,ingredients:[...el('bookPage').querySelectorAll('ul li')].map(n=>n.textContent),steps:[...el('bookPage').querySelectorAll('ol li')].map(n=>n.textContent)};
  });
  el('cookWithJames').onclick=()=>{reader.close();void window.jamesVoice?.start({prompt:'Walk me through the selected saved cookbook recipe. Use read_recipe start and read just the first step, then wait for me.'});};
@@ -164,8 +214,8 @@ function mountMagazine({list,read,save}){
   el('cookFit').setAttribute('aria-pressed',String(fit));
  };
  function turnRecipe(direction){
-  const next=current+direction;if(next<0||next>=pages.length)return;
-  current=next;drawBook();
+  const visible=visiblePages(),next=visible.indexOf(current)+direction;if(next<0||next>=visible.length)return;
+  current=visible[next];drawBook();
   spread.classList.remove('turn-forward','turn-back');void spread.offsetWidth;
   spread.classList.add(direction>0?'turn-forward':'turn-back');reader.scrollTop=0;
  }
@@ -222,7 +272,7 @@ function mountMagazine({list,read,save}){
   const status=await importRecipe(item.url,true);
   if(status!=='existing'&&status!=='added')throw Error();
   pinterestIdeas=pinterestIdeas.filter(i=>i.url!==item.url);renderIdeas();await loadBook();
-  current=Math.max(0,pages.findIndex(p=>recipeKey(p.url)===recipeKey(item.url)));drawBook();
+  current=pages.findIndex(p=>recipeKey(p.url)===recipeKey(item.url));updateCategory('all');drawBook();
  }
  function previewIdea(item){
   const dialog=tag('dialog','');dialog.className='recipe-preview';dialog.setAttribute('aria-label',item.title);

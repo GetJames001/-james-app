@@ -425,11 +425,20 @@
 <div class="sheet magazine edition">
 <div class="edition-crumb"><b>James</b><button data-action-page="lifestyle">‹ Lifestyle</button><span>Cooking &amp; Recipes</span></div><div class="book-tools"><button id="recipeAsk">Ask James what to cook</button><button data-scroll="recipeDiscover">Discover</button></div><p id="bookNotice" role="status">
 </p>
+<details id="cookSavedPins"><summary>Pending Recipes</summary><p>Checking for saved links without a full recipe…</p></details>
 <button type="button" id="cookbookCover" aria-label="James Bistro — open My Recipe Book">
 <img class="kitchen-scene" width="1536" height="1024" src="assets/lifestyle/james-bistro.webp" alt="James Bistro. A curated collection of timeless recipes.">
 <span class="cook-cover-footer"><b>Open the cookbook →</b><small id="cookCount"></small></span>
 </button>
 <dialog id="cookReader" aria-label="My Recipe Book"><header class="cook-toolbar"><strong>My Recipe Book</strong><div><button id="cookWithJames">Cook with James</button><button id="cookFit" aria-pressed="true">Normal size</button><button id="cookClose">Close book</button></div></header>
+<div class="edition-tabs cook-categories" role="group" aria-label="Recipe categories">
+<button type="button" data-cook-category="all" aria-pressed="true">All</button>
+<button type="button" data-cook-category="entrees" aria-pressed="false">Entrées</button>
+<button type="button" data-cook-category="sides" aria-pressed="false">Sides</button>
+<button type="button" data-cook-category="desserts" aria-pressed="false">Desserts</button>
+<button type="button" data-cook-category="beverages" aria-pressed="false">Beverages</button>
+<button type="button" data-cook-category="other" aria-pressed="false">Other</button>
+</div>
 <div class="mag-book">
 <div id="bookPage" aria-live="polite">
 </div>
@@ -707,9 +716,9 @@
 <script src="wall-display.js"></script>
 <script src="customer-activity-ui.js"></script>
 <script src="travel.js"></script>
-<link rel="stylesheet" href="recipe-discovery.css">
+<link rel="stylesheet" href="recipe-discovery.css?v=book-categories-20261205">
 <script src="recipe-guide.js"></script>
-<script src="magazine.js"></script>
+<script src="magazine.js?v=book-categories-20261205"></script>
 <script src="app.js?v=flight-card-v1"></script>
 <link rel="stylesheet" href="/customer-database.css">
 <script src="/customer-database-ui.js"></script>

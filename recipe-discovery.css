@@ -9,3 +9,8 @@
 #pinterestPicks .mag-story small{position:relative;color:#fff;text-shadow:0 1px 4px #000}
 #pinterestPicks .recipe-preview-title{font-family:Georgia,serif;font-size:1.2rem;text-align:left}
 @media(max-width:600px){.recipe-preview{padding:12px}.recipe-preview-paper{padding:18px}}
+
+#cookReader .cook-categories{margin:0 0 .8rem}
+#app #recipes #cookSavedPins{border:1px solid #89724a;border-radius:8px;padding:.6rem .8rem;margin:.65rem 0;color:#f5ecd7}
+#cookSavedPins summary{cursor:pointer;font-weight:600}
+#cookSavedPins p{margin:.55rem 0}
