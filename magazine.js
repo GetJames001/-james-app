@@ -86,13 +86,22 @@ function mountMagazine({list,read,save}){
   if(recipe.photoCredit)paper.append(tag('small',recipe.photoCredit));
   paper.parentElement.classList.toggle('source-only',photo.hidden);
  }
- let repairing=false,repaired=false;
+ const pendingReason={
+  no_publisher_link:'Pinterest did not provide a publisher link.',
+  publisher_restricted:'The publisher restricts access to this recipe.',
+  publisher_not_found:'The original recipe page is unavailable.',
+  publisher_unavailable:'The publisher could not be reached. James can retry later.',
+  rate_limited:'The publisher is limiting requests. James can retry later.',
+  no_complete_recipe:'The linked page does not expose one complete recipe.',
+  excluded_recipe:'This recipe matches an excluded ingredient.'
+ };
+ let repairing=false,repaired=false,pendingSources=new Map();
  async function repairLinks(items){
   repairing=true;
   try{
    for(const item of items){
-    if(item.kind!=='saved-pin')continue;
-    await importRecipe(item.url,false,{title:item.title,url:item.pinUrl,recipeSource:item.url,image:item.photo}).catch(()=>{});
+    if(item.kind!=='saved-pin'||item.importReason==='no_publisher_link')continue;
+    await importRecipe(item.url,false,{title:item.title,url:item.pinUrl,recipeSource:item.url,image:item.photo},item.url).catch(()=>{});
    }
    await loadBook();
   }finally{repairing=false;}
@@ -116,11 +125,14 @@ function mountMagazine({list,read,save}){
    const rows=await Promise.all(files.filter(f=>f.name.endsWith(suffix)).map(async f=>JSON.parse(await (await read(f.id)).text())));
    if(generation!==bookRequest)return;
    const selected=pages[current]?.url;
-   const readable=new Map(),pins=new Map();
+   const readable=new Map(),pins=new Map(),seenPending=new Map();
    for(const item of [gumbo,...rows.filter(safeRecipe),...(imports.items||[]).filter(safeRecipe),stuffingBites]){
     const key=recipeKey(item.url);
     if(item===gumbo||item.ingredients?.length&&item.steps?.length){if(item!==stuffingBites||!readable.has(key))readable.set(key,item);}
-    else pins.set(key,item);
+    else {
+     pins.set(key,item);
+     if(item.kind==='saved-pin'&&item.pinUrl)seenPending.set(item.pinUrl,item.url);
+    }
    }
    // Retire the starter page once the saved publisher recipe is readable.
    if(readable.has('https://mycoffeehasbutter.com/cajun-chicken-and-sausage-gumbo'))readable.delete(gumbo.url);
@@ -128,15 +140,21 @@ function mountMagazine({list,read,save}){
    if(ideasReady)renderIdeas();
    const savedPins=el('cookSavedPins');
    const imported=new Set(pages.flatMap(row=>[row.url,row.pinUrl,row.sourceUrl].filter(Boolean).map(recipeKey)));
+   pendingSources=seenPending;
    const pending=[...pins.values()].filter(row=>![row.url,row.pinUrl].some(url=>url&&imported.has(recipeKey(url))));
    const importsVerified=Array.isArray(imports.items);
    savedPins.replaceChildren(tag('summary',importsVerified?'Pending Recipes ('+pending.length+')':'Pending Recipes'));
    if(pending.length){
     savedPins.append(tag('p','Saved links without full ingredients and steps.'));
-    for(const item of pending)savedPins.append(link(item.title,item.url));
+    for(const item of pending){
+     const row=tag('div','');
+     row.append(link(item.title,item.url));
+     if(pendingReason[item.importReason])row.append(tag('small',pendingReason[item.importReason]));
+     savedPins.append(row);
+    }
    }else if(importsVerified)savedPins.append(tag('p','No saved recipe links are pending.'));
    if(!importsVerified)savedPins.append(tag('p','Some saved recipe links could not be checked.'));
-   if(!repairing && !repaired && pending.some(item=>item.kind==='saved-pin')){
+   if(!repairing && !repaired && !importing && pending.some(item=>item.kind==='saved-pin'&&item.importReason!=='no_publisher_link')){
     repaired=true;void repairLinks(pending);
    }
    current=pages.findIndex(row=>row.url===selected);updateCategory(category);drawBook();el('bookNotice').textContent='';
@@ -162,8 +180,8 @@ function mountMagazine({list,read,save}){
   boardStatus.textContent='Checking Saved Pinterest Meals…';
   boardTimeout=setTimeout(()=>{boardStatus.textContent='Open Saved Pinterest Meals to finish checking your board.';boardButton.textContent='Open Saved Pinterest Meals';},20000);
  }
- async function importRecipe(url,discovery=false,pin=null){
-  const r=await fetch('/api/lifestyle/cookbook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,discovery,pin})});
+ async function importRecipe(url,discovery=false,pin=null,priorSource=null){
+  const r=await fetch('/api/lifestyle/cookbook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,discovery,pin,priorSource})});
   if(!r.ok)throw Error('import');
   return (await r.json()).status;
  }
@@ -176,15 +194,18 @@ function mountMagazine({list,read,save}){
   localStorage.setItem('jamesRecipeBoardEnabled','1');boardButton.textContent='Check Saved Pinterest Meals';
   importing=true;boardButton.disabled=true;
   const pins=Array.isArray(event.data.pins)?event.data.pins:null;
-  let added=0,linked=0,skipped=pins?0:Number(event.data.missing)||0,failed=0;
+  let added=0,linked=0,stillPending=0,skipped=pins?0:Number(event.data.missing)||0,failed=0;
   try{
    for(const pin of pins||[...new Set(event.data.links)].map(recipeSource=>({recipeSource}))){
-    try{const result=await importRecipe(pin.recipeSource,false,pin);if(result==='added')added++;else if(result==='linked')linked++;else if(result!=='existing')skipped++;}
+    try{
+     const result=await importRecipe(pin.recipeSource,false,pin,pendingSources.get(pin.url));
+     if(result==='added')added++;else if(result==='linked')linked++;else if(result==='pending')stillPending++;else if(result!=='existing')skipped++;
+    }
     catch{failed++;}
    }
    await loadBook();lastScan=Date.now();
    await showPinterestIdeas(event.data.discovery);void discoverMatches();
-   boardStatus.textContent=[added?added+(added===1?' full recipe added':' full recipes added'):'',linked?linked+' saved as recipe links':'',!added&&!linked&&!skipped&&!failed?'Book up to date':'',skipped?skipped+' without a supported recipe':'',failed?failed+' could not be checked. Try again.':''].filter(Boolean).join(' · ');
+   boardStatus.textContent=[added?added+(added===1?' full recipe added':' full recipes added'):'',linked?linked+' saved as recipe links':'',stillPending?stillPending+' still pending':!added&&!linked&&!skipped&&!failed?'Book up to date':'',skipped?skipped+' without a supported recipe':'',failed?failed+' could not be checked. Try again.':''].filter(Boolean).join(' · ');
   }finally{importing=false;boardButton.disabled=false;}
  });
  boardButton.onclick=()=>boardScan(true);
