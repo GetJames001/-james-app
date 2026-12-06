@@ -172,3 +172,47 @@ test('removes only the confirmed Pending photo and preserves saved recipes after
   await page.getByRole('link',{name:'Honey Lime Chicken'}).waitFor();
  }finally{await browser.close();}
 });
+
+test('Check Pending Recipes imports linked recipes and reports only still-visible pending after deduplication',async()=>{
+ const executablePath=process.env.TEST_CHROMIUM_PATH;
+ const browser=await chromium.launch(executablePath?{executablePath}:{});
+ try{
+  const context=await browser.newContext({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  const page=await context.newPage();
+  const previous='https://www.pinterest.com/pin/123456/',fresh='https://www.pinterest.com/pin/123457/';
+  const oldRow={title:'Replaced photo',publisher:'Pinterest',url:previous,pinUrl:previous,kind:'saved-pin',importReason:'no_publisher_link'};
+  const oldComplete={title:'Already saved from another version',publisher:'Fixture',url:'https://example.test/already',pinUrl:previous,ingredients:['Rice'],steps:['Cook it.']};
+  const newComplete={title:'Fresh test recipe',publisher:'Fixture',url:'https://example.test/new',pinUrl:fresh,ingredients:['1 cup rice'],steps:['Cook the rice.']};
+  let imported=false,writes=0;
+  await context.route('**/*',async route=>{
+   const request=route.request(),url=new URL(request.url());
+   if(url.origin==='https://aaru-working-review.aglow-ox-8353.chatgpt.site'&&url.pathname==='/wardrobe/recipe-board'){
+    return route.fulfill({contentType:'text/html',body:'<script>opener.postMessage('+JSON.stringify({type:'james-recipe-board',links:[newComplete.url],pins:[{url:previous},{url:fresh,recipeSource:newComplete.url}]})+',"https://test.invalid");window.close()</script>'});
+   }
+   if(url.origin!=='https://test.invalid')return route.abort();
+   const p=url.pathname.slice(1)||'index.html';
+   if(p==='api/lifestyle/cookbook'){
+    if(request.method()==='POST'){
+     const input=request.postDataJSON();if(input.pin.url===previous)return route.fulfill({json:{status:'pending'}});
+     assert.equal(input.pin.url,fresh);writes++;const status=imported?'existing':'added';imported=true;return route.fulfill({json:{status}});
+    }
+    if(url.searchParams.get('view')==='discover')return route.fulfill({json:{status:'ready',items:[]}});
+    return route.fulfill({json:{items:[oldRow,oldComplete,...(imported?[newComplete]:[])]}});
+   }
+   if(p==='api/james/files')return route.fulfill({json:{files:[]}});
+   if(!p.includes('..')&&fs.existsSync(p)&&fs.statSync(p).isFile())return route.fulfill({path:p});
+   return route.fulfill({json:{}});
+  });
+  await page.goto('https://test.invalid');await page.locator('nav [data-page=lifestyle]').click();
+  await page.getByRole('button',{name:/Cooking & Recipes/}).click();
+  await page.getByText('Pending Recipes (0)',{exact:true}).waitFor();
+  const button=page.getByRole('button',{name:'Check Pending Recipes',exact:true});
+  await button.click();
+  await page.getByText('1 full recipe added 0 pending.',{exact:true}).waitFor();
+  await page.getByText('4 recipes',{exact:true}).waitFor();
+  await button.click();
+  await page.getByText('No new recipes. 0 pending.',{exact:true}).waitFor();
+  await page.getByText('4 recipes',{exact:true}).waitFor();
+  assert.equal(writes,2);
+ }finally{await browser.close();}
+});

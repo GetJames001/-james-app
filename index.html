@@ -425,6 +425,7 @@
 <div class="sheet magazine edition">
 <div class="edition-crumb"><b>James</b><button data-action-page="lifestyle">‹ Lifestyle</button><span>Cooking &amp; Recipes</span></div><div class="book-tools"><button id="recipeAsk">Ask James what to cook</button><button data-scroll="recipeDiscover">Discover</button></div><p id="bookNotice" role="status">
 </p>
+<p><button type="button" id="recipeBoardSync">Check Pending Recipes</button> <span id="recipeBoardStatus" role="status"></span></p>
 <details id="cookSavedPins"><summary>Pending Recipes</summary><p>Checking for saved links without a full recipe…</p></details>
 <button type="button" id="cookbookCover" aria-label="James Bistro — open My Recipe Book">
 <img class="kitchen-scene" width="1536" height="1024" src="assets/lifestyle/james-bistro.webp" alt="James Bistro. A curated collection of timeless recipes.">
@@ -455,11 +456,6 @@
 <h3>Discover recipes</h3>
 <div id="pinterestPicks">Loading this week’s recipes…
 </div>
-<p>
-<button type="button" id="recipeBoardSync">Connect Saved Pinterest Meals</button>
-<span id="recipeBoardStatus" role="status"></span>
-
-</p>
 </section>
 </div>
 </section>
@@ -719,7 +715,7 @@
 <link rel="stylesheet" href="recipe-discovery.css?v=book-photo-review-20261206">
 <script src="recipe-guide.js"></script>
 <script src="/api/lifestyle/cookbook-ocr/review.js?v=recipe-photo-review-20261206"></script>
-<script src="magazine.js?v=book-pending-remove-20261206"></script>
+<script src="magazine.js?v=book-import-check-20261206"></script>
 <script src="app.js?v=flight-card-v1"></script>
 <link rel="stylesheet" href="/customer-database.css">
 <script src="/customer-database-ui.js"></script>

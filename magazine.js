@@ -268,6 +268,7 @@ function mountMagazine({list,read,save}){
     repaired=true;void repairLinks(pending);
    }
    current=pages.findIndex(row=>row.url===selected);updateCategory(category);drawBook();el('bookNotice').textContent='';
+   return {pending:importsVerified?pending.length:null};
   }catch{if(generation===bookRequest)el('bookNotice').textContent='Saved recipes could not be refreshed.';}
  }
  const boardOrigin='https://aaru-working-review.aglow-ox-8353.chatgpt.site';
@@ -288,7 +289,10 @@ function mountMagazine({list,read,save}){
    boardFrame.src=boardUrl;document.body.append(boardFrame);
   }
   boardStatus.textContent='Checking Saved Pinterest Meals…';
-  boardTimeout=setTimeout(()=>{boardStatus.textContent='Open Saved Pinterest Meals to finish checking your board.';boardButton.textContent='Open Saved Pinterest Meals';},20000);
+  boardTimeout=setTimeout(()=>{
+   if(!manual)resetReader();
+   boardStatus.textContent=manual?'Finish signing in in the Pinterest window if prompted.':'Tap Check Pending Recipes to finish checking your Pinterest board.';
+  },20000);
  }
  async function importRecipe(url,discovery=false,pin=null,priorSource=null){
   const r=await fetch('/api/lifestyle/cookbook',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url,discovery,pin,priorSource})});
@@ -301,25 +305,28 @@ function mountMagazine({list,read,save}){
   resetReader();
   if(event.data.error){boardStatus.textContent=event.data.error;return;}
   if(!Array.isArray(event.data.links))return;
-  localStorage.setItem('jamesRecipeBoardEnabled','1');boardButton.textContent='Check Saved Pinterest Meals';
+  try{localStorage.setItem('jamesRecipeBoardEnabled','1');}catch{}
   importing=true;boardButton.disabled=true;
   const pins=Array.isArray(event.data.pins)?event.data.pins:null;
-  let added=0,linked=0,stillPending=0,skipped=pins?0:Number(event.data.missing)||0,failed=0;
+  let added=0,skipped=pins?0:Number(event.data.missing)||0,failed=0;
   try{
    for(const pin of pins||[...new Set(event.data.links)].map(recipeSource=>({recipeSource}))){
     try{
      const result=await importRecipe(pin.recipeSource,false,pin,pendingSources.get(pin.url));
-     if(result==='added')added++;else if(result==='linked')linked++;else if(result==='pending')stillPending++;else if(result!=='existing')skipped++;
+     if(result==='added')added++;else if(!['existing','linked','pending'].includes(result))skipped++;
     }
     catch{failed++;}
    }
-   await loadBook();lastScan=Date.now();
+   const book=await loadBook();lastScan=Date.now();
    await showPinterestIdeas(event.data.discovery);void discoverMatches();
-   boardStatus.textContent=[added?added+(added===1?' full recipe added':' full recipes added'):'',linked?linked+' saved as recipe links':'',stillPending?stillPending+' still pending':!added&&!linked&&!skipped&&!failed?'Book up to date':'',skipped?skipped+' without a supported recipe':'',failed?failed+' could not be checked. Try again.':''].filter(Boolean).join(' · ');
+   boardStatus.textContent=[
+    added?added+(added===1?' full recipe added':' full recipes added'):!failed&&book?.pending===0?'No new recipes.':'',
+    book?.pending==null?'Could not refresh Pending Recipes.':book.pending===0?'0 pending.':book.pending+' still pending.',
+    skipped?skipped+' without a supported recipe.':'',failed?failed+' could not be checked. Try again.':''
+   ].filter(Boolean).join(' ');
   }finally{importing=false;boardButton.disabled=false;}
  });
  boardButton.onclick=()=>boardScan(true);
- if(localStorage.getItem('jamesRecipeBoardEnabled')==='1')boardButton.textContent='Check Saved Pinterest Meals';
  let ideasReady=false,pinterestIdeas=[];
  const discoverMatches=()=>Promise.resolve();
  const reader=el('cookReader'),spread=reader.querySelector('.mag-book');
