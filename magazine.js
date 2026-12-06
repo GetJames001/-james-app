@@ -240,7 +240,25 @@ function mountMagazine({list,read,save}){
        if(saved>=0){current=saved;updateCategory(cookbookCategory(pages[saved]));drawBook();openCookbook();}
       });
       if(thumbnail)row.prepend(thumbnail);
-      row.append(readImage);
+      const remove=tag('button','Remove from Pending');
+      remove.type='button';
+      remove.setAttribute('aria-label','Remove from Pending: '+item.title);
+      remove.onclick=async()=>{
+       if(!window.confirm('Remove this photo from James Pending Recipes? The original Pinterest Pin will stay on your board.'))return;
+       remove.disabled=true;
+       try{
+        const r=await fetch('/api/lifestyle/cookbook',{method:'POST',headers:{'Content-Type':'application/json'},
+         body:JSON.stringify({action:'hide_pending_pin',pin:new URL(item.pinUrl).pathname.split('/')[2],source:item.url})});
+        if(!r.ok||(await r.json()).status!=='hidden')throw Error('hide');
+        await loadBook();
+        if(row.isConnected)throw Error('refresh');
+        el('bookNotice').textContent='Removed from Pending Recipes. Your original Pinterest Pin was not changed.';
+       }catch{
+        el('bookNotice').textContent='Could not verify removal. Refresh Pending Recipes and try again if the photo is still there.';
+        remove.disabled=false;
+       }
+      };
+      row.append(readImage,remove);
      }
      savedPins.append(row);
     }

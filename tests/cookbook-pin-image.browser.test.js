@@ -123,3 +123,52 @@ for(const visualOnly of [false,true])test(visualOnly?'original Sides recipe card
   assert.equal([...outside].some(host=>/jsdelivr|tessdata/i.test(host)),false);
  }finally{await browser.close();}
 });
+
+test('removes only the confirmed Pending photo and preserves saved recipes after refresh',async()=>{
+ const executablePath=process.env.TEST_CHROMIUM_PATH;
+ const browser=await chromium.launch(executablePath?{executablePath}:{});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:844},reducedMotion:'reduce'});
+  const urls=['https://www.pinterest.com/pin/123456/','https://www.pinterest.com/pin/98765/'];
+  const items=urls.map((url,i)=>({title:['Patio bench','Honey Lime Chicken'][i],publisher:'Pinterest',url,pinUrl:url,kind:'saved-pin',photo:'https://i.pinimg.com/fixtures/pin.jpg',importReason:'no_publisher_link'}));
+  let removed=false,writes=0;
+  await page.route('**/*',async route=>{
+   const request=route.request(),url=new URL(request.url());
+   if(url.origin!=='https://test.invalid')return route.abort();
+   const p=url.pathname.slice(1)||'index.html';
+   if(p==='api/lifestyle/cookbook'){
+    if(request.method()==='POST'){
+     assert.deepEqual(request.postDataJSON(),{action:'hide_pending_pin',pin:'123456',source:urls[0]});
+     writes++;removed=true;
+     return route.fulfill({json:{status:'hidden'}});
+    }
+    if(url.searchParams.get('view')==='discover')return route.fulfill({json:{status:'ready',items:[]}});
+    return route.fulfill({json:{items:removed?items.slice(1):items}});
+   }
+   if(p==='api/james/files')return route.fulfill({json:{files:[]}});
+   if(!p.includes('..')&&fs.existsSync(p)&&fs.statSync(p).isFile())return route.fulfill({path:p});
+   return route.fulfill({json:{}});
+  });
+  async function openBook(){
+   await page.locator('nav [data-page=lifestyle]').click();
+   await page.getByRole('button',{name:/Cooking & Recipes/}).click();
+   await page.locator('#cookSavedPins summary').click();
+  }
+  await page.goto('https://test.invalid');await openBook();
+  await page.getByText('Pending Recipes (2)',{exact:true}).waitFor();
+  const button=page.getByRole('button',{name:'Remove from Pending: Patio bench'});
+  page.once('dialog',dialog=>dialog.dismiss());
+  await button.click();
+  assert.equal(writes,0);
+  page.once('dialog',dialog=>dialog.accept());
+  await button.click();
+  await page.getByText('Pending Recipes (1)',{exact:true}).waitFor();
+  assert.equal(writes,1);
+  assert.equal(await button.count(),0);
+  await page.getByRole('link',{name:'Honey Lime Chicken'}).waitFor();
+  await page.reload();await openBook();
+  await page.getByText('Pending Recipes (1)',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('link',{name:'Patio bench'}).count(),0);
+  await page.getByRole('link',{name:'Honey Lime Chicken'}).waitFor();
+ }finally{await browser.close();}
+});
