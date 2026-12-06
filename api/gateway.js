@@ -142,6 +142,9 @@ module.exports = async function handler(req, res) {
     return app(req, res);
   }
 
+  const ocrAsset = /^api\/lifestyle\/cookbook-ocr\/([a-z.]+)$/.exec(route);
+  if (ocrAsset) return require("../lib/routes/cookbook-ocr.js")(req,res,ocrAsset[1]);
+
   const exactHandler = exactHandlers.get(route);
   if (exactHandler) return exactHandler(req, res);
 

@@ -20,6 +20,76 @@ function cookbookCategory(recipe) {
  if(/\b(?:gumbo|ragu|lasagna|casserole|pot roast|chicken parmesan)\b/.test(title))return 'entrees';
  return 'other';
 }
+const savedRecipeSuffix='.james-recipe.json';
+const maxReviewedRecipes=64;
+const maxRecipeFileBytes=1024*1024;
+function recipeHttps(value){
+ try{
+  if(typeof value!=='string'||value.length>4096)return null;
+  const url=new URL(value);
+  return url.protocol==='https:'&&!url.username&&!url.password?url:null;
+ }catch{return null;}
+}
+const isPinPage=value=>typeof value==='string'&&/^https:\/\/www\.pinterest\.com\/pin\/\d{1,30}\/$/.test(value);
+const hasRecipeLines=(rows,max=1200)=>Array.isArray(rows)&&rows.length>0&&rows.length<=100&&
+ rows.every(line=>typeof line==='string'&&line.trim()&&line.length<=max&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(line));
+const hasReviewedIngredientsOnly=item=>item?.sourceKind==='pin-image'&&item.directionsAbsent===true&&
+ isPinPage(item.pinUrl)&&Array.isArray(item.steps)&&item.steps.length===0;
+function recipeStrength(item){
+ return hasRecipeLines(item?.ingredients) ?
+  (item.directionsAbsent===true ? (hasReviewedIngredientsOnly(item)?1:0) : hasRecipeLines(item.steps)?2:0) : 0;
+}
+const safeRecipe=row=>Boolean(row&&typeof row.title==='string'&&row.title.trim()&&row.title.length<=200&&
+ typeof row.publisher==='string'&&row.publisher.length<=100&&recipeHttps(row.url));
+function readReviewedRecipeRows(value){
+ const many=Array.isArray(value);
+ if(many&&value.length>maxReviewedRecipes)return [];
+ return (many?value:[value]).filter(row=>safeRecipe(row)&&
+  (recipeStrength(row)>0||!many&&row.kind==='saved-pin'&&isPinPage(row.pinUrl)));
+}
+async function readReviewedRecipeFiles(files,read){
+ if(!Array.isArray(files))return [];
+ const results=await Promise.allSettled(files.filter(file=>typeof file?.name==='string'&&file.name.endsWith(savedRecipeSuffix)).map(async file=>{
+  if(typeof file.size==='number'&&file.size>maxRecipeFileBytes)return [];
+  const blob=await read(file.id);
+  if(typeof blob.size==='number'&&blob.size>maxRecipeFileBytes)return [];
+  const text=await blob.text();
+  if(text.length>maxRecipeFileBytes)return [];
+  return readReviewedRecipeRows(JSON.parse(text));
+ }));
+ return results.flatMap(result=>result.status==='fulfilled'?result.value:[]);
+}
+function recipeKey(value){
+ if(value==='#james-gumbo')return value;
+ const canonical=recipeHttps(value);if(!canonical)return '';
+ canonical.hash='';
+ for(const param of [...canonical.searchParams.keys()])if(/^utm_|^fbclid$|^epik$/i.test(param))canonical.searchParams.delete(param);
+ canonical.searchParams.sort();
+ canonical.pathname=canonical.pathname.replace(/\/$/,'');
+ if(canonical.hostname==='www.pinterest.com'||canonical.hostname==='pinterest.com')canonical.hostname='www.pinterest.com';
+ return canonical.href;
+}
+function selectReadableRecipes(rows,original){
+ const records=new Map(),aliases=new Map();
+ for(const item of rows){
+  const strength=item===original?2:recipeStrength(item);
+  if(!strength)continue;
+  const keys=[...new Set([recipeKey(item.url),isPinPage(item.pinUrl)?recipeKey(item.pinUrl):''].filter(Boolean))];
+  if(!keys.length)continue;
+  const duplicates=[...new Set(keys.map(key=>aliases.get(key)).filter(Boolean))];
+  const record=duplicates[0]||{item,strength,keys:new Set()};
+  if(strength>record.strength){record.item=item;record.strength=strength;}
+  for(const dup of duplicates.slice(1)){
+   if(dup.strength>record.strength){record.item=dup.item;record.strength=dup.strength;}
+   for(const key of dup.keys)record.keys.add(key);
+   records.delete(dup);
+  }
+  for(const key of keys)record.keys.add(key);
+  for(const key of record.keys)aliases.set(key,record);
+  records.set(record,record.item);
+ }
+ return new Map([...records.values()].map(item=>[recipeKey(item.url),item]));
+}
 function mountMagazine({list,read,save}){
  const el=id=>document.getElementById(id);
  const tag=(name,text)=>{const node=document.createElement(name);node.textContent=text;return node;};
@@ -35,7 +105,6 @@ function mountMagazine({list,read,save}){
    'Shape the stuffing into 18 balls. Halve the bacon strips crosswise and wrap one half around each ball. Secure each with a toothpick.',
    'Arrange on the baking sheet. Bake for about 20–25 minutes, until the bacon is cooked through. Drain briefly before serving.']
  };
- const safeRecipe=row=>{try{return typeof row.title==='string'&&row.title.trim()&&row.title.length<=200&&typeof row.publisher==='string'&&row.publisher.length<=100&&new URL(row.url).protocol==='https:';}catch{return false;}};
  let pages=[gumbo],current=0,bookRequest=0,category='all';
  const categoryButtons=[...document.querySelectorAll('[data-cook-category]')];
  const visiblePages=()=>pages.reduce((indices,recipe,index)=>{
@@ -48,13 +117,12 @@ function mountMagazine({list,read,save}){
   if(!visible.includes(current))current=visible[0]??-1;
   categoryButtons.forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.cookCategory===category)));
  }
- const suffix='.james-recipe.json';
  function drawBook(){
   const recipe=pages[current],paper=el('bookPage'),visible=visiblePages(),position=visible.indexOf(current);
   el('cookCount').textContent=pages.length+(pages.length===1?' recipe':' recipes');
   el('bookPosition').textContent=visible.length?(position+1)+' / '+visible.length:'0 recipes';
   el('bookPrev').disabled=position<=0;el('bookNext').disabled=position<0||position===visible.length-1;
-  el('cookWithJames').disabled=!recipe;
+  el('cookWithJames').disabled=!recipe||recipe.directionsAbsent===true;
   if(!recipe){
    const name=categoryButtons.find(button=>button.dataset.cookCategory===category)?.textContent;
    paper.replaceChildren(tag('h3',name||'Recipes'),tag('p','No saved recipes in this category yet.'));
@@ -71,8 +139,10 @@ function mountMagazine({list,read,save}){
    for(const line of recipe.steps||['In a heavy pot, whisk oil and flour over medium-low heat until deep brown, stirring constantly, about 20–30 minutes.','Stir in the diced vegetables for 5 minutes, then garlic for 1 minute. Slowly whisk in stock.','Add sausage, chicken, bay leaf, paprika and thyme. Simmer gently for about 30 minutes, until chicken reaches 165°F.','Remove bay leaf, season to taste and serve over rice.'])steps.append(tag('li',line));
    const columns=tag('div','');columns.className='recipe-columns';
    const left=tag('section',''),right=tag('section','');
-   left.append(tag('h4','Ingredients'),ingredients);right.append(tag('h4','Method'),steps);
-   columns.append(left,right);paper.append(columns);if(!isGumbo)paper.append(link('Original recipe',recipe.url));
+   left.append(tag('h4','Ingredients'),ingredients);
+   if(recipe.directionsAbsent===true)right.append(tag('p','No directions printed on this Pin.'));
+   else right.append(tag('h4','Method'),steps);
+   columns.append(left,right);paper.append(columns);if(!isGumbo)paper.append(link(recipe.sourceKind==='pin-image'?'Open original Pin':'Original recipe',recipe.url));
   }else if(recipe.kind==='saved-pin'){
    paper.append(link('Open saved Pin',recipe.pinUrl));
    if(recipe.url!==recipe.pinUrl)paper.append(link('Open recipe source',recipe.url));
@@ -106,40 +176,33 @@ function mountMagazine({list,read,save}){
    await loadBook();
   }finally{repairing=false;}
  }
- function recipeKey(url){
-  if(url===gumbo.url)return url;
-  const canonical=new URL(url,location.href);
-  canonical.hash='';
-  for(const param of [...canonical.searchParams.keys()])if(/^utm_|^fbclid$|^epik$/.test(param))canonical.searchParams.delete(param);
-  canonical.pathname=canonical.pathname.replace(/\/$/,'');
-  return canonical.href;
- }
  function savedIdea(item){
-  const keys=[item.url,item.pin].filter(Boolean).map(recipeKey);
+  const keys=[item.url,item.pin].map(recipeKey).filter(Boolean);
   return pages.some(recipe=>[recipe.url,recipe.pinUrl].some(url=>url&&keys.includes(recipeKey(url))));
  }
  async function loadBook(){
   const generation=++bookRequest;
   try{
    const [{files},imports]=await Promise.all([list(),fetch('/api/lifestyle/cookbook',{cache:'no-store'}).then(r=>r.ok?r.json():{}).catch(()=>({}))]);
-   const rows=await Promise.all(files.filter(f=>f.name.endsWith(suffix)).map(async f=>JSON.parse(await (await read(f.id)).text())));
+   const rows=await readReviewedRecipeFiles(files,read);
    if(generation!==bookRequest)return;
    const selected=pages[current]?.url;
-   const readable=new Map(),pins=new Map(),seenPending=new Map();
-   for(const item of [gumbo,...rows.filter(safeRecipe),...(imports.items||[]).filter(safeRecipe),stuffingBites]){
-    const key=recipeKey(item.url);
-    if(item===gumbo||item.ingredients?.length&&item.steps?.length){if(item!==stuffingBites||!readable.has(key))readable.set(key,item);}
-    else {
-     pins.set(key,item);
-     if(item.kind==='saved-pin'&&item.pinUrl)seenPending.set(item.pinUrl,item.url);
-    }
+   const published=(Array.isArray(imports.items)?imports.items:[]).filter(safeRecipe);
+   const candidates=[gumbo,...published,...rows,stuffingBites];
+   const readable=selectReadableRecipes(candidates,gumbo),pins=new Map(),seenPending=new Map();
+   for(const item of [...published,...rows]){
+    if(recipeStrength(item))continue;
+    const key=isPinPage(item.pinUrl)?recipeKey(item.pinUrl):recipeKey(item.url);
+    pins.set(key,item);
+    if(item.kind==='saved-pin'&&isPinPage(item.pinUrl))seenPending.set(item.pinUrl,item.url);
    }
    // Retire the starter page once the saved publisher recipe is readable.
    if(readable.has('https://mycoffeehasbutter.com/cajun-chicken-and-sausage-gumbo'))readable.delete(gumbo.url);
    pages=[...readable.values()];
    if(ideasReady)renderIdeas();
    const savedPins=el('cookSavedPins');
-   const imported=new Set(pages.flatMap(row=>[row.url,row.pinUrl,row.sourceUrl].filter(Boolean).map(recipeKey)));
+   const imported=new Set(candidates.filter(row=>recipeStrength(row)).flatMap(row=>
+    [row.url,isPinPage(row.pinUrl)?row.pinUrl:null,row.sourceUrl].map(recipeKey).filter(Boolean)));
    pendingSources=seenPending;
    const pending=[...pins.values()].filter(row=>![row.url,row.pinUrl].some(url=>url&&imported.has(recipeKey(url))));
    const importsVerified=Array.isArray(imports.items);
@@ -150,6 +213,27 @@ function mountMagazine({list,read,save}){
      const row=tag('div','');
      row.append(link(item.title,item.url));
      if(pendingReason[item.importReason])row.append(tag('small',pendingReason[item.importReason]));
+     if(item.kind==='saved-pin'&&isPinPage(item.pinUrl)&&item.importReason!=='excluded_recipe'&&item.photo){
+      const readImage=tag('button','Read drink recipe from image');
+      readImage.type='button';
+      let thumbnail;
+      try{
+       const photo=new URL(item.photo);
+       if(photo.origin==='https://i.pinimg.com'&&!photo.username&&!photo.password){
+        thumbnail=tag('img','');thumbnail.className='pending-pin-thumbnail';
+        thumbnail.src=photo.href;thumbnail.alt='Preview of saved Pin';thumbnail.loading='lazy';
+        thumbnail.referrerPolicy='no-referrer';thumbnail.width=64;thumbnail.height=84;
+       }
+      }catch{}
+      readImage.onclick=()=>void window.JamesPinRecipeReview?.open(item,async()=>{
+       await loadBook();
+       const saved=pages.findIndex(entry=>entry.sourceKind==='pin-image'&&entry.pinUrl===item.pinUrl);
+       el('bookNotice').textContent='Drink recipe saved to Beverages.';
+       if(saved>=0){current=saved;updateCategory('beverages');drawBook();openCookbook();}
+      });
+      if(thumbnail)row.prepend(thumbnail);
+      row.append(readImage);
+     }
      savedPins.append(row);
     }
    }else if(importsVerified)savedPins.append(tag('p','No saved recipe links are pending.'));
@@ -228,7 +312,7 @@ function mountMagazine({list,read,save}){
   if(!recipe)return null;
   return {...recipe,ingredients:[...el('bookPage').querySelectorAll('ul li')].map(n=>n.textContent),steps:[...el('bookPage').querySelectorAll('ol li')].map(n=>n.textContent)};
  });
- el('cookWithJames').onclick=()=>{reader.close();void window.jamesVoice?.start({prompt:'Walk me through the selected saved cookbook recipe. Use read_recipe start and read just the first step, then wait for me.'});};
+ el('cookWithJames').onclick=()=>{if(pages[current]?.directionsAbsent===true)return;reader.close();void window.jamesVoice?.start({prompt:'Walk me through the selected saved cookbook recipe. Use read_recipe start and read just the first step, then wait for me.'});};
  el('cookClose').onclick=()=>reader.close();
  el('cookFit').onclick=()=>{
   const fit=reader.classList.toggle('fit');el('cookFit').textContent=fit?'Normal size':'Fit to screen';
@@ -529,3 +613,5 @@ function mountMagazine({list,read,save}){
  window.addEventListener('james:calendar-updated',()=>{if(el('fitness').classList.contains('active'))showHealth();});
 }
 
+
+if(typeof module==='object'&&module.exports)module.exports={readReviewedRecipeRows,readReviewedRecipeFiles,selectReadableRecipes,recipeStrength};

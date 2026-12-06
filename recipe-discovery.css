@@ -14,3 +14,10 @@
 #app #recipes #cookSavedPins{border:1px solid #89724a;border-radius:8px;padding:.6rem .8rem;margin:.65rem 0;color:#f5ecd7}
 #cookSavedPins summary{cursor:pointer;font-weight:600}
 #cookSavedPins p{margin:.55rem 0}
+
+.pin-recipe-review label{display:grid;gap:.3rem;margin:.65rem 0}
+.pin-recipe-review textarea,.pin-recipe-review input[type=text]{width:100%;box-sizing:border-box}
+.pin-recipe-review img{object-fit:contain;max-height:min(65dvh,560px)}
+.pin-recipe-review pre{white-space:pre-wrap}
+#cookSavedPins button{display:block;margin:.5rem 0 1rem}
+#cookSavedPins .pending-pin-thumbnail{width:64px;height:84px;object-fit:contain;vertical-align:middle;margin:.5rem 0}

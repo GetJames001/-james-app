@@ -1,7 +1,7 @@
 {
   "functions": {
     "api/gateway.js": {
-      "includeFiles": "{*.html,*.js,*.mjs,*.css,*.png,assets/**/*.png,assets/meteocons/*/*.svg,assets/orb/*.svg,assets/scenes/*.mp4,assets/scenes/*.jpg,assets/lifestyle/*,workbench/**/*.js,workbench/**/*.mjs,workbench/**/*.css,workbench/**/*.svg}",
+      "includeFiles": "{*.html,*.js,*.mjs,*.css,*.png,assets/**/*.png,assets/meteocons/*/*.svg,assets/orb/*.svg,assets/scenes/*.mp4,assets/scenes/*.jpg,assets/lifestyle/*,workbench/**/*.js,workbench/**/*.mjs,workbench/**/*.css,workbench/**/*.svg,node_modules/tesseract.js/dist/tesseract.min.js,node_modules/tesseract.js/dist/worker.min.js,node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js,node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz}",
       "maxDuration": 120
     }
   },

@@ -151,7 +151,7 @@ test('cookbook imports board destinations and a second scan keeps a single recip
     postCount++;
     if(stored.has(key))return r.fulfill({json:{status:'existing'}});
     const full=key===dest;
-    stored.set(key,full?item:{...pin,kind:'saved-pin',pinUrl:pin.url,publisher:'Saved Pinterest Meals'});
+    stored.set(key,full?item:{...pin,kind:'saved-pin',pinUrl:pin.url,publisher:'Saved Pinterest Meals',importReason:'no_publisher_link'});
     return r.fulfill({json:{status:full?'added':'linked'}});
    }
    if(path==='api/james/files')return r.fulfill({json:{files:[]}});
@@ -178,7 +178,7 @@ test('cookbook imports board destinations and a second scan keeps a single recip
   await page.locator('#cookClose').click();
   await page.locator('#recipeBoardSync').click();
   await page.getByText('Book up to date',{exact:true}).waitFor();
-  assert.equal(postCount,5); // Two board scans plus one automatic retry of the unresolved Pin.
+  assert.equal(postCount,4); // Two board scans; no publisher retry for a linkless Pin.
   assert.equal(stored.size,2);
   await page.locator('#cookbookCover').click();
   await page.locator('#bookPrev').click();
