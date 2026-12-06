@@ -2,7 +2,7 @@
 .recipe-preview::backdrop{background:#020b14b8}
 .recipe-preview-paper{background:#f8efd8;color:#302819;padding:24px;border-radius:8px;margin:16px 0}
 .recipe-preview-paper li{display:list-item;width:auto;max-width:none;white-space:normal;line-height:1.55;margin-bottom:10px}
-.recipe-preview img{display:block;width:100%;max-height:360px;object-fit:cover;border-radius:8px}
+.recipe-preview img{display:block;width:100%;height:auto;max-height:min(68dvh,620px);object-fit:contain;object-position:center;border-radius:8px}
 .recipe-preview .mag-bar{display:flex;flex-wrap:wrap;gap:10px}
 #pinterestPicks .mag-story{overflow:hidden;border:1px solid #a38a5b;border-radius:10px;min-height:230px;padding:16px;display:flex;flex-direction:column;justify-content:end;gap:8px}
 #pinterestPicks .mag-story img{width:100%;height:100%;object-fit:cover}
@@ -16,7 +16,7 @@
 #cookSavedPins p{margin:.55rem 0}
 
 .pin-recipe-review label{display:grid;gap:.3rem;margin:.65rem 0}
-.pin-recipe-review textarea,.pin-recipe-review input[type=text]{width:100%;box-sizing:border-box}
+.pin-recipe-review textarea,.pin-recipe-review select,.pin-recipe-review input[type=text]{width:100%;box-sizing:border-box}
 .pin-recipe-review img{object-fit:contain;max-height:min(65dvh,560px)}
 .pin-recipe-review pre{white-space:pre-wrap}
 #cookSavedPins button{display:block;margin:.5rem 0 1rem}

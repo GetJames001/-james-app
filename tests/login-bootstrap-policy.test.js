@@ -43,11 +43,11 @@ test('login handoff preserves only the explicit external talk entry',()=>{
 
 test('fresh sign-in starts the on-device Cookbook reader without accepting unrecognized script versions',()=>{
  assert.deepEqual(select([
-  {src:'/api/lifestyle/cookbook-ocr/review.js'},
+  {src:'/api/lifestyle/cookbook-ocr/review.js?v=recipe-photo-review-20261206'},
   {src:'/api/lifestyle/cookbook-ocr/review.js?stale=1'},
   {src:'/api/lifestyle/cookbook-ocr/worker.js'},
-  {src:'magazine.js?v=book-private-array-20261206'},
+  {src:'magazine.js?v=book-photo-review-20261206'},
   {src:'magazine.js?v=wrong'},
-  {src:'https://evil.test/magazine.js?v=book-private-array-20261206'}
- ]).map(x=>x.src),['/api/lifestyle/cookbook-ocr/review.js','/magazine.js?v=book-private-array-20261206']);
+  {src:'https://evil.test/magazine.js?v=book-photo-review-20261206'}
+ ]).map(x=>x.src),['/api/lifestyle/cookbook-ocr/review.js?v=recipe-photo-review-20261206','/magazine.js?v=book-photo-review-20261206']);
 });

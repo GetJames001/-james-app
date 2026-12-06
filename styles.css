@@ -1359,11 +1359,10 @@ html[data-theme=light] .james-shell .intel-strip>.briefing-wardrobe{background:#
 #bookPage .recipe-columns ul{list-style:disc}
 #bookPage .recipe-columns ol{list-style:decimal}
 #bookPage .recipe-columns li::marker{color:#8d641a;font-weight:bold}
-#app #recipes #bookPhoto{min-width:0;height:100%;min-height:0;align-self:stretch;object-fit:cover;object-position:center}
+#app #recipes #bookPhoto{min-width:0;height:100%;min-height:0;align-self:stretch;object-fit:contain;object-position:center}
 @container(max-width:900px){#bookPage .recipe-columns{grid-template-columns:1fr;gap:.55rem}}
 @media(max-width:620px){
  #app #recipes .mag-book{grid-template-columns:1fr}
- #app #recipes #bookPhoto{height:auto;aspect-ratio:1.8;max-height:240px}
 }
 #workoutMoves li {display:list-item;line-height:1.6;margin:.35rem 0}
 #workoutPlayer {padding:1rem 0}
@@ -1391,10 +1390,10 @@ html[data-theme=light] .james-shell .intel-strip>.briefing-wardrobe{background:#
 @media(min-width:621px){
  #app #recipes #cookReader .mag-book{height:min(65dvh,680px);grid-template-rows:minmax(0,1fr)}
  #app #recipes #cookReader #bookPage{overflow:auto;min-height:0}
- #app #recipes #cookReader #bookPhoto{height:100%;max-height:100%;object-fit:cover}
+ #app #recipes #cookReader #bookPhoto{height:100%;max-height:100%}
 }
 @media(max-width:620px){
- #app #recipes #cookReader #bookPhoto{width:100%;height:clamp(130px,24dvh,210px);object-fit:cover}
+ #app #recipes #cookReader #bookPhoto{width:100%;height:auto;min-height:0;max-height:min(60dvh,540px)}
 }
 
 #app #recipes #cookbookCover{

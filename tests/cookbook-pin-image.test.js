@@ -73,3 +73,17 @@ test('only accesses the exact pending Pin in compatible legacy publisher-keyed r
  records.delete(pinId);records.set(legacyId,{...pending,pinUrl:'https://www.pinterest.com/pin/9999/'});
  assert.equal(await getImagePin(read,'book',id,source),null);
 });
+
+test('visual-only save needs explicit review and category, keeps exact image, and cannot duplicate a saved visual card',async()=>{
+ const pin=await getImagePin(kv,'book',id);
+ const request={title:'Bacon-wrapped asparagus',visualOnly:true,category:'sides',confirmed:true};
+ const recipe=verifiedImageRecipe(request,pin);
+ assert.equal(recipe.photo,photo);assert.equal(recipe.pinUrl,page);
+ assert.deepEqual(recipe.recipeCategory,['Sides']);assert.equal(recipe.visualOnly,true);
+ assert.equal(recipe.ingredients,undefined);assert.equal(recipe.steps,undefined);
+ assert.equal(verifiedImageRecipe({...request,category:undefined},pin),null);
+ assert.equal(verifiedImageRecipe({...request,category:'all'},pin),null);
+ assert.equal(verifiedImageRecipe({...request,confirmed:false},pin),null);
+ assert.equal(verifiedImageRecipe({...request,steps:['Made up.']},pin),null);
+ assert.equal(await getImagePin(async()=>JSON.stringify(recipe),'book',id),null);
+});

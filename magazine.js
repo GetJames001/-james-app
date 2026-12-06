@@ -2,7 +2,7 @@
 function cookbookCategory(recipe) {
  const categories={
   entrees:/^(?:main(?: course| dish| dishes)?|entr(?:ee|ees)|dinner|main meal)$/,
-  sides:/^(?:side(?: dish| dishes)?|vegetable sides?)$/,
+  sides:/^(?:sides?|side dishes?|vegetable sides?)$/,
   desserts:/^(?:dessert|desserts|sweets)$/,
   beverages:/^(?:beverages?|drinks?|cocktails?|mocktails?|smoothies?)$/
  };
@@ -13,6 +13,7 @@ function cookbookCategory(recipe) {
    for(const [key,test] of Object.entries(categories))if(test.test(part.trim()))matches.add(key);
  if(matches.size>1)return 'other';
  if(matches.size===1)return [...matches][0];
+ if(tags.some(tag=>tag.trim().toLowerCase()==='other'))return 'other';
  const title=String(recipe?.title||'').toLowerCase();
  if(/\b(?:cake|cheesecake|brownies?|cookies?|cobbler|custard|ice cream|chocolate mousse|dessert)\b/.test(title))return 'desserts';
  if(/\b(?:cocktail|mocktail|smoothie|lemonade|margarita|martini|mojito|sangria|iced tea|iced coffee)\b/.test(title))return 'beverages';
@@ -35,7 +36,12 @@ const hasRecipeLines=(rows,max=1200)=>Array.isArray(rows)&&rows.length>0&&rows.l
  rows.every(line=>typeof line==='string'&&line.trim()&&line.length<=max&&!/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(line));
 const hasReviewedIngredientsOnly=item=>item?.sourceKind==='pin-image'&&item.directionsAbsent===true&&
  isPinPage(item.pinUrl)&&Array.isArray(item.steps)&&item.steps.length===0;
+function isVisualRecipe(item){
+ return item?.sourceKind==='pin-image'&&item.visualOnly===true&&isPinPage(item.pinUrl)&&
+  recipeHttps(item.photo)?.origin==='https://i.pinimg.com';
+}
 function recipeStrength(item){
+ if(isVisualRecipe(item))return .5;
  return hasRecipeLines(item?.ingredients) ?
   (item.directionsAbsent===true ? (hasReviewedIngredientsOnly(item)?1:0) : hasRecipeLines(item.steps)?2:0) : 0;
 }
@@ -122,7 +128,7 @@ function mountMagazine({list,read,save}){
   el('cookCount').textContent=pages.length+(pages.length===1?' recipe':' recipes');
   el('bookPosition').textContent=visible.length?(position+1)+' / '+visible.length:'0 recipes';
   el('bookPrev').disabled=position<=0;el('bookNext').disabled=position<0||position===visible.length-1;
-  el('cookWithJames').disabled=!recipe||recipe.directionsAbsent===true;
+  el('cookWithJames').disabled=!recipe||recipe.directionsAbsent===true||isVisualRecipe(recipe);
   if(!recipe){
    const name=categoryButtons.find(button=>button.dataset.cookCategory===category)?.textContent;
    paper.replaceChildren(tag('h3',name||'Recipes'),tag('p','No saved recipes in this category yet.'));
@@ -143,6 +149,8 @@ function mountMagazine({list,read,save}){
    if(recipe.directionsAbsent===true)right.append(tag('p','No directions printed on this Pin.'));
    else right.append(tag('h4','Method'),steps);
    columns.append(left,right);paper.append(columns);if(!isGumbo)paper.append(link(recipe.sourceKind==='pin-image'?'Open original Pin':'Original recipe',recipe.url));
+  }else if(isVisualRecipe(recipe)){
+   paper.append(tag('p','Read the ingredients and directions on the original recipe card. This photo-only recipe is not available for Cook with James.'),link('Open original Pin',recipe.pinUrl));
   }else if(recipe.kind==='saved-pin'){
    paper.append(link('Open saved Pin',recipe.pinUrl));
    if(recipe.url!==recipe.pinUrl)paper.append(link('Open recipe source',recipe.url));
@@ -150,7 +158,7 @@ function mountMagazine({list,read,save}){
    paper.append(tag('p','Ingredients and directions from '+recipe.publisher+'.'),link('Open full recipe',recipe.url));
   }
   const photo=el('bookPhoto');
-  let publisherPhoto=false;try{const u=new URL(recipe.photo);publisherPhoto=u.protocol==='https:'&&(Array.isArray(recipe.steps)||recipe.kind==='saved-pin'&&u.hostname==='i.pinimg.com'||u.hostname==='www.budgetbytes.com');}catch{}
+  let publisherPhoto=false;try{const u=new URL(recipe.photo);publisherPhoto=u.protocol==='https:'&&(Array.isArray(recipe.steps)||isVisualRecipe(recipe)||recipe.kind==='saved-pin'&&u.hostname==='i.pinimg.com'||u.hostname==='www.budgetbytes.com');}catch{}
   photo.hidden=!isGumbo&&!publisherPhoto;photo.src=publisherPhoto?recipe.photo:'assets/lifestyle/recipe.jpg';photo.alt=isGumbo?'Illustration of chicken and sausage gumbo':recipe.title;
   photo.alt=recipe.photoCredit?recipe.title+' — '+recipe.photoCredit:photo.alt;
   if(recipe.photoCredit)paper.append(tag('small',recipe.photoCredit));
@@ -214,7 +222,7 @@ function mountMagazine({list,read,save}){
      row.append(link(item.title,item.url));
      if(pendingReason[item.importReason])row.append(tag('small',pendingReason[item.importReason]));
      if(item.kind==='saved-pin'&&isPinPage(item.pinUrl)&&item.importReason!=='excluded_recipe'&&item.photo){
-      const readImage=tag('button','Read drink recipe from image');
+      const readImage=tag('button','Review recipe photo');
       readImage.type='button';
       let thumbnail;
       try{
@@ -228,8 +236,8 @@ function mountMagazine({list,read,save}){
       readImage.onclick=()=>void window.JamesPinRecipeReview?.open(item,async()=>{
        await loadBook();
        const saved=pages.findIndex(entry=>entry.sourceKind==='pin-image'&&entry.pinUrl===item.pinUrl);
-       el('bookNotice').textContent='Drink recipe saved to Beverages.';
-       if(saved>=0){current=saved;updateCategory('beverages');drawBook();openCookbook();}
+       el('bookNotice').textContent='Recipe saved to My Recipe Book.';
+       if(saved>=0){current=saved;updateCategory(cookbookCategory(pages[saved]));drawBook();openCookbook();}
       });
       if(thumbnail)row.prepend(thumbnail);
       row.append(readImage);
@@ -312,7 +320,7 @@ function mountMagazine({list,read,save}){
   if(!recipe)return null;
   return {...recipe,ingredients:[...el('bookPage').querySelectorAll('ul li')].map(n=>n.textContent),steps:[...el('bookPage').querySelectorAll('ol li')].map(n=>n.textContent)};
  });
- el('cookWithJames').onclick=()=>{if(pages[current]?.directionsAbsent===true)return;reader.close();void window.jamesVoice?.start({prompt:'Walk me through the selected saved cookbook recipe. Use read_recipe start and read just the first step, then wait for me.'});};
+ el('cookWithJames').onclick=()=>{if(pages[current]?.directionsAbsent===true||isVisualRecipe(pages[current]))return;reader.close();void window.jamesVoice?.start({prompt:'Walk me through the selected saved cookbook recipe. Use read_recipe start and read just the first step, then wait for me.'});};
  el('cookClose').onclick=()=>reader.close();
  el('cookFit').onclick=()=>{
   const fit=reader.classList.toggle('fit');el('cookFit').textContent=fit?'Normal size':'Fit to screen';

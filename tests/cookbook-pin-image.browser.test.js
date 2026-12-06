@@ -13,7 +13,7 @@ const asset={
  'eng.traineddata.gz':'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'
 };
 
-test('on-device OCR on the saved Pin, then one confirmed recipe with original image opens under Beverages',async()=>{
+for(const visualOnly of [false,true])test(visualOnly?'original Sides recipe card is saved without OCR or invented text':'on-device OCR saves one confirmed recipe in selected Beverages',async()=>{
  const executablePath=process.env.TEST_CHROMIUM_PATH;
  const browser=await chromium.launch(executablePath?{executablePath}:{});
  try{
@@ -76,10 +76,29 @@ test('on-device OCR on the saved Pin, then one confirmed recipe with original im
   await page.getByText('Pending Recipes (1)',{exact:true}).waitFor();
   assert.equal(ocrAssets.has('app.js'),false);
   await page.locator('#cookSavedPins summary').click();
-  await page.getByRole('button',{name:'Read drink recipe from image'}).click();
-  const dialog=page.getByRole('dialog',{name:'Read drink recipe from saved Pin'});
+  await page.getByRole('button',{name:'Review recipe photo'}).click();
+  const dialog=page.getByRole('dialog',{name:'Review recipe photo'});
   const ingredients=dialog.getByLabel('Ingredients, one per line');
   const directions=dialog.getByLabel('Directions, one step per line');
+  assert.equal(await ingredients.isVisible(),false);
+  assert.equal(ocrAssets.has('app.js'),false);
+  if(visualOnly){
+   await dialog.getByLabel('Recipe title').fill('Fixture Bacon-Wrapped Asparagus');
+   await dialog.getByLabel('Category').selectOption('sides');
+   await dialog.getByLabel(/The ingredients and directions are readable/).check();
+   await dialog.getByRole('button',{name:'Save original recipe card'}).click();
+   await page.locator('#cookReader #bookPage h3').filter({hasText:'Fixture Bacon-Wrapped Asparagus'}).waitFor();
+   assert.equal(await page.locator('#cookReader [data-cook-category=sides]').getAttribute('aria-pressed'),'true');
+   assert.equal(await page.locator('#cookReader #bookPhoto').getAttribute('src'),photo);
+   assert.equal(await page.getByRole('button',{name:'Cook with James'}).isDisabled(),true);
+   assert.equal(await page.locator('#bookPage').getByRole('link',{name:'Open original Pin'}).getAttribute('href'),source);
+   assert.equal(savePayloads.length,1);assert.equal(row.visualOnly,true);assert.equal(row.ingredients,undefined);assert.equal(row.steps,undefined);
+   assert.equal(ocrAssets.has('app.js'),false);
+   await page.locator('#cookReader').evaluate(dialog=>dialog.close());
+   await page.getByText('Pending Recipes (0)',{exact:true}).waitFor();
+   return;
+  }
+  await dialog.getByRole('button',{name:'Enter ingredients and directions instead'}).click();
   await dialog.getByText('Text read from the image',{exact:true}).waitFor({timeout:45000});
   assert.match(await ingredients.inputValue(),/tequila/i);
   assert.match(await directions.inputValue(),/shake well/i);
@@ -87,12 +106,13 @@ test('on-device OCR on the saved Pin, then one confirmed recipe with original im
   assert.equal(savePayloads.length,0);
   const title=real?'Strawberry Lemonade Margarita':'Fixture Lemonade Cocktail';
   await dialog.getByLabel('Recipe title').fill(title);
+  await dialog.getByLabel('Category').selectOption('beverages');
   if(real){
    // Compare the OCR draft with the printed amounts, as the user would.
    await ingredients.fill((await ingredients.inputValue()).replace(/^.*oz tequila.*$/mi,'1 1/2 oz tequila').replace(/^.*Agave syrup.*$/mi,'Agave syrup (optional)'));
   }
   await dialog.getByLabel('I checked the quantities and directions against the Pin.').check();
-  await dialog.getByRole('button',{name:'Save to Beverages'}).click();
+  await dialog.getByRole('button',{name:'Save transcribed recipe'}).click();
   await page.locator('#cookReader #bookPage h3').filter({hasText:title}).waitFor();
   assert.equal(await page.locator('#cookReader [data-cook-category=beverages]').getAttribute('aria-pressed'),'true');
   assert.equal(await page.locator('#cookReader #bookPhoto').getAttribute('src'),photo);
