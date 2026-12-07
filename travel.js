@@ -22,9 +22,18 @@ function validTrip(trip) {
 
 function tripGroup(trip, today) {
   if (trip.start > today) return 'Upcoming trips';
-  if (trip.end && trip.end < today) return 'Past trips';
-  if (!trip.end && trip.start < today) return 'Started · end date open';
+  // An undated end is already displayed on the calendar as a single saved day.
+  if ((trip.end || trip.start) < today) return 'Past trips';
   return 'Current trips';
+}
+
+function travelView(trips, today, opened) {
+  const historical = opened && tripGroup(opened,today)==='Past trips' ? opened : null;
+  if (historical) return {groups:[],guide:null,historical};
+  const groups = ['Current trips','Upcoming trips'].map(name=>({
+    name,items:trips.filter(trip=>tripGroup(trip,today)===name)
+  }));
+  return {groups,guide:opened||groups.flatMap(group=>group.items)[0]||null,historical:null};
 }
 
 function mountTravel({list, read, save}) {
@@ -36,14 +45,6 @@ function mountTravel({list, read, save}) {
   let request = 0;
   let savedTrips = [];
   let tripsStatus = 'not_loaded', loadedAt = null, pendingTrips = null;
-  let selectedGroup = '';
-  for(const button of section.querySelectorAll('[data-trip-group]')){
-    button.onclick=()=>{
-      selectedGroup=button.dataset.tripGroup;
-      history.replaceState(null,'','#travel');
-      show();
-    };
-  }
   let cache = new Map();
   const tripEnd = trip => trip.end || trip.start;
   function tripsOn(date) {
@@ -264,20 +265,17 @@ function mountTravel({list, read, save}) {
       renderAppointmentView();
       if (!travelOpen) return;
       panel.replaceChildren();
-      const groups=trips.map(trip=>tripGroup(trip,today));
       const opened=trips.find(trip=>location.hash==='#travel/'+trip.id);
-      const chosen=opened?tripGroup(opened,today):selectedGroup||(groups.includes('Current trips')?'Current trips':groups.includes('Upcoming trips')?'Upcoming trips':'');
-      void renderGuide(opened||trips.find(t=>tripGroup(t,today)===chosen)||(!chosen?trips[0]:null),today);
-      section.querySelectorAll('[data-trip-group]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tripGroup===chosen)));
-      if(selectedGroup&&!opened&&!groups.includes(selectedGroup))panel.append(tag('p',selectedGroup==='Current trips'?'No trip in progress.':'No upcoming trips.'));
-      for (const group of ['Current trips','Upcoming trips','Started · end date open','Past trips']) {
-        const items = trips.filter(trip => tripGroup(trip,today) === group);
-        if(chosen && group!==chosen && (selectedGroup || ['Current trips','Upcoming trips'].includes(group)))continue;
-        if (group === 'Past trips') items.reverse();
-        if (items.length) panel.append(tag('h3',group), ...items.map(trip => location.hash === "#travel/" + trip.id ? card(trip) : cover(trip)));
+      const view=travelView(trips,today,opened);
+      void renderGuide(view.guide,today);
+      if(view.historical)panel.append(card(view.historical));
+      for(const {name,items} of view.groups){
+        if(items.length)panel.append(tag('h3',name==='Upcoming trips'?'Planned trips':name),...items.map(trip=>trip===opened?card(trip):cover(trip)));
+      }
+      if(!view.historical&&!view.groups.some(group=>group.items.length)){
+        panel.append(tag('p',tripsStatus==='partial'?'Some saved trips could not be loaded.':'No current or planned trips.'));
       }
       if (location.hash.startsWith('#travel/')) document.getElementById('trip-' + location.hash.slice(8))?.scrollIntoView({block:'start'});
-      if (!trips.length && !selectedGroup) panel.append(tag('p','No trips saved yet.'));
     } catch {
       if (seq !== request) return;
       if (tileStatus) {
@@ -352,5 +350,5 @@ function tripDirections(trip) {
     url:'https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',origin:points[i],destination:to,travelmode:'driving'}),
     opens:'Google Maps',basis:'saved itinerary locations; Maps chooses roads',liveTrafficVerified:false}));
 }
-if (typeof module !== 'undefined') module.exports = {tripDate, validTrip, tripGroup,tripDirections};
+if (typeof module !== 'undefined') module.exports = {tripDate, validTrip, tripGroup,tripDirections,travelView};
 

@@ -137,7 +137,8 @@
           const url=new URL(src,location.origin+'/');
           const allowedVersion=((url.pathname==='/app.js'||url.pathname==='/calendar-sync.js')&&url.search==='?v=flight-card-v1')||
             (url.pathname==='/magazine.js'&&url.search==='?v=book-import-check-20261206')||
-            (url.pathname==='/api/lifestyle/cookbook-ocr/review.js'&&url.search==='?v=recipe-photo-review-20261206');
+            (url.pathname==='/api/lifestyle/cookbook-ocr/review.js'&&url.search==='?v=recipe-photo-review-20261206')||
+            (url.pathname==='/travel.js'&&url.search==='?v=trip-history-20261206');
           if(url.origin!==location.origin||!appScriptPaths.has(url.pathname)||url.hash||(url.search&&!allowedVersion))return [];
           return [{src:url.pathname+url.search,type:node.getAttribute('type')}];
         });
