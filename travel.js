@@ -36,6 +36,35 @@ function travelView(trips, today, opened) {
   return {groups,guide:opened||groups.flatMap(group=>group.items)[0]||null,historical:null};
 }
 
+function travelDestination(trip) {
+  if (!trip) return null;
+  const clean = (value, max) => typeof value === 'string' && value.length <= max &&
+    !/[\x00-\x1f\x7f]/.test(value) ? value.trim() : '';
+  const alias = {
+    chicago: 'Chicago, IL', 'chicago trip': 'Chicago, IL', 'chicago interview trip': 'Chicago, IL', 'chicago o’hare': 'Chicago, IL',
+    "chicago o'hare": 'Chicago, IL', la: 'Los Angeles, CA', 'l.a.': 'Los Angeles, CA',
+    'los angeles': 'Los Angeles, CA', 'los angeles trip': 'Los Angeles, CA'
+  };
+  const explicit = clean(trip.destinationCity,100)||clean(trip.destination,100);
+  const inferred = clean(trip.title,120).match(/(?:^|\s)to\s+(.+?)(?:\s+[·–-]\s+driving)?$/i)?.[1];
+  const selected = explicit||alias[clean(trip.title,120).toLowerCase()]||inferred||'';
+  const rawZip=clean(trip.destinationZip,10)||clean(trip.destinationPostalCode,10);
+  const zip=/^\d{5}(?:-\d{4})?$/.test(rawZip)?rawZip:'';
+  const state=clean(trip.destinationState,50);
+  const city=state&&selected&&!selected.includes(',')?selected+', '+state:(alias[selected.toLowerCase()]||selected);
+  const country=clean(trip.destinationCountry,2).toUpperCase()||'US';
+  if (!city && !zip) return null;
+  return {city,zip:country==='US'?zip:'',country};
+}
+
+function travelForecastRequest(trip,today) {
+  const place=travelDestination(trip), group=tripGroup(trip,today);
+  if (!place||group==='Past trips') return null;
+  if (!place.city&&!place.zip) return null;
+  return new URLSearchParams({date:group==='Current trips'?'today':trip.start,country:place.country,
+    ...(place.city?{location:place.city}:{}),...(place.zip?{postalCode:place.zip}:{})});
+}
+
 function mountTravel({list, read, save}) {
   const panel = document.getElementById('travelCards');
   if (!panel) return;
@@ -81,30 +110,55 @@ function mountTravel({list, read, save}) {
     return item;
   }
   const stopsGuide={
-    Reno:{name:'Truckee Riverwalk',image:'road',coords:[39.52,-119.81]},
-    Bend:{name:'Drake Park & Mirror Pond',image:'travel',coords:[44.06,-121.32]},
-    Eugene:{name:'Fifth Street Public Market',image:'eugene',coords:[44.05,-123.09]}
+    Reno:{name:'Truckee Riverwalk',coords:[39.52,-119.81]},
+    Bend:{name:'Drake Park & Mirror Pond',coords:[44.06,-121.32]},
+    Eugene:{name:'Fifth Street Public Market',coords:[44.05,-123.09]}
   };
   const mapLink=query=>'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query);
   let guideTrip=null,guideDay='',guideSequence=0;
-  const sightsCache=new Map();
-  function makeGuideCard(title,description,image,query,nearby=false){
+  const sightsCache=new Map(),photoCache=new Map();
+  function photoURL(value){
+    try {const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&
+      ['upload.wikimedia.org','thumb.wikimedia.org'].includes(u.hostname)?u.href:'';}catch{return '';}
+  }
+  function sourceLink(value){
+    try {const u=new URL(value);return u.protocol==='https:'&&!u.username&&!u.password&&
+      u.hostname==='commons.wikimedia.org'?u.href:'';}catch{return '';}
+  }
+  function credit(photo){
+    if(!photo?.credit||!sourceLink(photo.sourceUrl))return null;
+    const node=tag('a',photo.credit+(photo.license?' · '+photo.license:''));
+    node.className='trip-photo-credit';node.href=sourceLink(photo.sourceUrl);
+    node.target='_blank';node.rel='noopener noreferrer';return node;
+  }
+  function makeGuideCard(title,description,query,nearby=false,photo){
+    const wrap=tag('div','');wrap.className='trip-sight';
     const link=tag('a','');link.className='mag-tile';link.href=mapLink(query);link.target='_blank';link.rel='noopener noreferrer';
-    const img=document.createElement('img');img.src='assets/lifestyle/'+image+'.jpg';img.alt='';img.loading='lazy';
+    const url=photoURL(photo?.imageUrl);
+    if(url){
+      const img=document.createElement('img');img.src=url;img.alt='';img.loading='lazy';
+      img.referrerPolicy='no-referrer';img.onerror=()=>img.remove();link.append(img);
+    }
     const label=tag('span',title);label.append(tag('small',description));
     if(nearby)label.prepend(tag('small','Near you'));
-    link.append(img,label,tag('i','→'));return link;
+    link.append(label,tag('i','→'));wrap.append(link);
+    const attribution=url&&credit(photo);if(attribution)wrap.append(attribution);
+    return wrap;
   }
   async function renderGuide(trip,today){
     const generation=++guideSequence;
     guideTrip=trip;guideDay=today;
     const host=document.getElementById('tripPlaces'),wrap=document.getElementById('tripGuide'),jump=document.getElementById('tripGuideJump');
-    const end=trip?.destinationCity||trip?.title?.match(/(?:^|\s)to\s+(.+?)(?:\s+[·–-]\s+driving)?$/i)?.[1]||trip?.destination;
+    const hero=section.querySelector('.travel-feature'),attribution=document.getElementById('tripCoverCredit');
+    hero.style.removeProperty('--trip-cover');attribution.replaceChildren();host.replaceChildren();
+    const destination=travelDestination(trip);
     const road=Boolean(trip?.route||trip?.drivingLegs||trip?.mode==='driving');
-    wrap.hidden=jump.hidden=!trip||(!road&&!end);
-    if(wrap.hidden){host.replaceChildren();return;}
-    jump.textContent=road?'Along the way':'In town';
-    document.getElementById('tripGuideTitle').textContent=road?'Along the way':'While in '+end;
+    const end=destination?.city;
+    wrap.hidden=jump.hidden=!trip||(!road&&!destination);
+    if(wrap.hidden)return;
+    jump.textContent=road?'Along the way':'Things to do';
+    const title=document.getElementById('tripGuideTitle');
+    title.textContent=road?'Along the way':end?'Things to do in '+end:'Things to do';
     if(road){
       const stops=[];
       for(const line of trip.drivingLegs ? [] : trip.stops){
@@ -117,29 +171,106 @@ function mountTravel({list, read, save}) {
       const cards=stops.map(city=>{
         const known=stopsGuide[city];
         const close=pos&&known&&Math.hypot((pos.latitude-known.coords[0])*111,(pos.longitude-known.coords[1])*111*Math.cos(pos.latitude*Math.PI/180))<20;
-        return makeGuideCard(city,known?.name||'Explore this stop',known?.image||'road',(known?.name||'Things to see')+' in '+city,close);
+        return makeGuideCard(city,known?.name||'Explore this stop',(known?.name||'Things to see')+' in '+city,close);
       });
-      host.replaceChildren(...cards);wrap.hidden=jump.hidden=!cards.length;return;
-    }
-    let names;
-    if(/^Chicago(?:,|$)/i.test(end))names=['Millennium Park','Art Institute of Chicago','Chicago Riverwalk'];
-    else{
-      host.replaceChildren(tag('p','Finding sights…'));
-      try{
-        if(!sightsCache.has(end)){
-          const response=await fetch('/api/lifestyle/feed?source=sights&city='+encodeURIComponent(end));
-          if(!response.ok)throw Error();
-          const data=await response.json();
-          if(data.items.length)sightsCache.set(end,data.items);
+      host.replaceChildren(...cards);
+    }else host.append(tag('p','Finding sights…'));
+    const params=new URLSearchParams({source:'travel-destination',...(end?{city:end}:{}),...(destination?.zip?{zip:destination.zip.slice(0,5)}:{})});
+    let data;
+    if(destination?.country==='US'&&(end||destination.zip))try{
+      const key=params.toString();
+      if(!photoCache.has(key)){
+        const response=await fetch('/api/lifestyle/feed?'+key);
+        if(response.ok){
+          const result=await response.json();
+          if(result?.destination&&Array.isArray(result.items)&&result.items.length){
+            if(photoCache.size>=12)photoCache.delete(photoCache.keys().next().value);
+            photoCache.set(key,result);
+          }
         }
-        names=sightsCache.get(end)||[];
-      }catch{names=[];}
+      }
+      data=photoCache.get(key);
+    }catch{}
+    if(generation!==guideSequence||!section.classList.contains('active'))return;
+    if(data){
+      const place=typeof data.destination==='string'?data.destination:end;
+      const cover=photoURL(data.cover?.imageUrl);
+      if(cover){
+        hero.style.setProperty('--trip-cover','url('+JSON.stringify(cover)+')');
+        const link=credit(data.cover);if(link)attribution.append(link);
+      }
+      const cards=data.items.slice(0,4).filter(p=>typeof p.title==='string').map(p=>
+        makeGuideCard(p.title,place||'Local attraction',p.title+' in '+(place||end||destination.zip),false,p));
+      if(!road)host.replaceChildren(...cards);else host.append(...cards);
+      if(!road&&place)title.textContent='Things to do in '+place;
+      if(cards.length)return;
     }
-    if(generation!==guideSequence)return;
-    host.replaceChildren(...names.slice(0,3).map((name,i)=>makeGuideCard(name,end,['travel','eugene','road'][i],name+' in '+end)));
-    if(!names.length)host.replaceChildren(makeGuideCard('Explore '+end,'Find local attractions','travel','attractions in '+end));
+    if(road){wrap.hidden=jump.hidden=!host.children.length;return;}
+    let names=[];
+    if(end&&destination.country==='US'&&!destination.zip)try{
+      if(!sightsCache.has(end)){
+        const response=await fetch('/api/lifestyle/feed?source=sights&city='+encodeURIComponent(end));
+        if(response.ok){
+          const result=await response.json();
+          if(Array.isArray(result.items)&&result.items.length){
+            if(sightsCache.size>=12)sightsCache.delete(sightsCache.keys().next().value);
+            sightsCache.set(end,result.items);
+          }
+        }
+      }
+      names=sightsCache.get(end)||[];
+    }catch{}
+    if(generation!==guideSequence||!section.classList.contains('active'))return;
+    // In the absence of a verified photo, show text instead of another city's photo.
+    const where=end||destination.zip;
+    host.replaceChildren(...(names.length?names.slice(0,3).filter(n=>typeof n==='string').map(name=>makeGuideCard(name,end,name+' in '+end)):
+      where?[makeGuideCard('Explore '+where,'Find local attractions','attractions in '+where)]:[]));
+    wrap.hidden=jump.hidden=!host.children.length;
   }
   window.addEventListener('james:trip-location',()=>{if(section.classList.contains('active')&&guideTrip?.route)void renderGuide(guideTrip,guideDay);});
+  function renderTripWeather(trip,today){
+    const panel=document.getElementById('tripWeather'),body=document.getElementById('tripWeatherValues');
+    const action=document.getElementById('tripWeatherUpdate'),params=trip&&travelForecastRequest(trip,today);
+    panel.hidden=!params;action.onclick=null;action.disabled=false;body.replaceChildren();
+    const generation=++weatherSequence;
+    if(!params)return;
+    async function load(){
+      const serial=++weatherRequest;
+      const current=()=>generation===weatherSequence&&serial===weatherRequest&&section.classList.contains('active');
+      action.disabled=true;body.textContent='Checking destination weather…';
+      try{
+        const response=await fetch('/api/travel/forecast?'+params,{cache:'no-store'});
+        const result=await response.json();
+        if(!current())return;
+        if(result.status==='outside_forecast_horizon'){
+          body.textContent='The forecast isn’t available for this date yet.';return;
+        }
+        if(!response.ok||!['ready','partial'].includes(result.status)||!tripDate(result.date)||
+           result.date<trip.start||result.date>tripEnd(trip)||
+           (params.get('date')!=='today'&&result.date!==params.get('date'))){
+          body.textContent='No verified destination forecast yet.';return;
+        }
+        const v=result.values||{},units=result.units||{};
+        const weather=v.weather_code;
+        const description=weather===0?'Clear':weather<=2&&weather>0?'Partly cloudy':weather===3?'Overcast':
+          [45,48].includes(weather)?'Fog':[51,53,55,56,57].includes(weather)?'Drizzle':
+          [61,63,65,66,67,80,81,82].includes(weather)?'Rain':
+          [71,73,75,77,85,86].includes(weather)?'Snow':[95,96,99].includes(weather)?'Thunderstorms':'';
+        const temp=key=>Number.isFinite(v[key])?Math.round(v[key])+(['°F','°C'].includes(units[key])?units[key]:'°'):'';
+        const hi=temp('temperature_2m_max'),lo=temp('temperature_2m_min');
+        const detail=[description,hi?'High '+hi:'',lo?'Low '+lo:'',
+          Number.isFinite(v.precipitation_probability_max)?Math.round(v.precipitation_probability_max)+'% chance of precipitation':''].filter(Boolean).join(' · ');
+        if(!detail){body.textContent='No verified destination forecast yet.';return;}
+        const place=[result.location?.name,result.location?.region].filter(Boolean).join(', ');
+        const source=tag('a','Open-Meteo');source.href='https://open-meteo.com/';source.target='_blank';source.rel='noopener noreferrer';
+        const meta=tag('p',[place,displayDate(result.date)].filter(Boolean).join(' · ')+' · ');meta.append(source);
+        body.replaceChildren(tag('strong',detail),meta);
+      }catch{if(current())body.textContent='Destination weather is unavailable. Try updating.';}
+      finally{if(current())action.disabled=false;}
+    }
+    action.onclick=load;void load();
+  }
+  let weatherSequence=0,weatherRequest=0;
   function tripLink(trip) {
     const link = tag('a', trip.title + (trip.route ? ' · Driving' : '') + ' · ' + displayDate(trip.start));
     link.href = '#travel/' + trip.id;
@@ -210,7 +341,7 @@ function mountTravel({list, read, save}) {
     })();
     return pendingTrips;
   }
-  window.jamesTripCalendar = {tripsOn, tripLink,snapshot,read:async()=>{
+  window.jamesTripCalendar = {tripsOn, tripLink,snapshot,earliestDate:()=>savedTrips[0]?.start||null,read:async()=>{
     try {await loadTrips();} catch {}
     return snapshot();
   }};
@@ -221,10 +352,13 @@ function mountTravel({list, read, save}) {
         !document.getElementById('appointments')?.classList.contains('active')) return;
     const seq = ++request;
     if (travelOpen && location.hash.startsWith('#trip?')) {
-      void renderGuide(null,'');
+      void renderGuide(null,'');renderTripWeather(null,'');
       const fields = new URLSearchParams(location.hash.slice(5));
       const trip = {title:fields.get('title'), start:fields.get('start'), end:fields.get('end') || '',
         stops:fields.getAll('stop'), route:fields.get('route') || ''};
+      for(const [key,name] of [['city','destinationCity'],['state','destinationState'],['zip','destinationZip'],['country','destinationCountry']]){
+        const value=fields.get(key);if(value&&value.length<=100&&!/[\x00-\x1f\x7f]/.test(value))trip[name]=value;
+      }
       if (!validTrip(trip)) { panel.replaceChildren(tag('p','This trip link is incomplete.')); return; }
       const button = tag('button', 'Save trip');
       button.type = 'button';
@@ -240,7 +374,10 @@ function mountTravel({list, read, save}) {
       panel.replaceChildren(card(trip), button, status);
       return;
     }
-    if (travelOpen) panel.replaceChildren(tag('p','Loading trips…'));
+    if (travelOpen){
+      void renderGuide(null,'');renderTripWeather(null,'');
+      panel.replaceChildren(tag('p','Loading trips…'));
+    }
     try {
       const trips = await loadTrips();
       if (seq !== request) return;
@@ -267,7 +404,8 @@ function mountTravel({list, read, save}) {
       panel.replaceChildren();
       const opened=trips.find(trip=>location.hash==='#travel/'+trip.id);
       const view=travelView(trips,today,opened);
-      void renderGuide(view.guide,today);
+      void renderGuide(view.historical||view.guide,today);
+      renderTripWeather(view.guide,today);
       if(view.historical)panel.append(card(view.historical));
       for(const {name,items} of view.groups){
         if(items.length)panel.append(tag('h3',name==='Upcoming trips'?'Planned trips':name),...items.map(trip=>trip===opened?card(trip):cover(trip)));
@@ -282,7 +420,7 @@ function mountTravel({list, read, save}) {
         tileStatus.textContent = 'Trips unavailable';
         tileStatus.closest('button').classList.remove('has-trip');
       }
-      if(travelOpen)void renderGuide(null,'');
+      if(travelOpen){void renderGuide(null,'');renderTripWeather(null,'');}
       if (travelOpen) panel.replaceChildren(tag('p','James could not load your trips. Reopen Travel to retry.'));
     }
   }
@@ -350,5 +488,5 @@ function tripDirections(trip) {
     url:'https://www.google.com/maps/dir/?'+new URLSearchParams({api:'1',origin:points[i],destination:to,travelmode:'driving'}),
     opens:'Google Maps',basis:'saved itinerary locations; Maps chooses roads',liveTrafficVerified:false}));
 }
-if (typeof module !== 'undefined') module.exports = {tripDate, validTrip, tripGroup,tripDirections,travelView};
+if (typeof module !== 'undefined') module.exports = {tripDate, validTrip, tripGroup,tripDirections,travelView,travelDestination,travelForecastRequest};
 

@@ -589,11 +589,12 @@ function openCalendarEvent(row) {
 let appointmentDate=null, appointmentMode='day', quickCalendarMonth=null;
 function localAppointmentDate(day=new Date()){return `${day.getFullYear()}-${String(day.getMonth()+1).padStart(2,'0')}-${String(day.getDate()).padStart(2,'0')}`;}
 function shiftAppointmentDate(value,amount){const day=new Date(value+'T12:00:00');day.setDate(day.getDate()+amount);return localAppointmentDate(day);}
+function travelCalendarMinimum(today){const earliest=window.jamesTripCalendar?.earliestDate();return earliest&&earliest<today?earliest:today;}
 function openAppointmentDate(date,mode='day'){appointmentDate=date;appointmentMode=mode;page('appointments');}
 function renderQuickCalendar(){
   const grid=$('#quickCalendarDays');if(!grid)return;
-  const today=localAppointmentDate(),maximum=shiftAppointmentDate(today,88),firstMonth=today.slice(0,7),lastMonth=maximum.slice(0,7);
-  if(!quickCalendarMonth||quickCalendarMonth<firstMonth||quickCalendarMonth>lastMonth)quickCalendarMonth=firstMonth;
+  const today=localAppointmentDate(),maximum=shiftAppointmentDate(today,88),firstMonth=travelCalendarMinimum(today).slice(0,7),lastMonth=maximum.slice(0,7);
+  if(!quickCalendarMonth||quickCalendarMonth<firstMonth||quickCalendarMonth>lastMonth)quickCalendarMonth=today.slice(0,7);
   const first=new Date(quickCalendarMonth+'-01T12:00:00'),count=new Date(first.getFullYear(),first.getMonth()+1,0).getDate();
   $('#quickCalendarMonth').textContent=first.toLocaleDateString(undefined,{month:'long',year:'numeric'});
   $('#quickCalendarPrevious').disabled=quickCalendarMonth<=firstMonth;$('#quickCalendarNext').disabled=quickCalendarMonth>=lastMonth;
@@ -601,7 +602,7 @@ function renderQuickCalendar(){
   for(let i=0;i<first.getDay();i++){const blank=document.createElement('span');blank.setAttribute('aria-hidden','true');grid.append(blank);}
   for(let day=1;day<=count;day++){
     const date=quickCalendarMonth+'-'+String(day).padStart(2,'0'),button=document.createElement('button'),number=document.createElement('span');
-    button.type='button';button.dataset.date=date;button.disabled=date<today||date>maximum;number.textContent=String(day);button.append(number);
+    button.type='button';button.dataset.date=date;button.disabled=(date<today&&!window.jamesTripCalendar?.tripsOn(date).length)||date>maximum;number.textContent=String(day);button.append(number);
     const result=JamesCalendarSync.eventsForDay(liveEvents,new Date(date+'T12:00:00')),hasEvents=result.timed.length+result.allDay.length>0;
     const verified=calendarSyncState.hasData&&calendarSyncState.complete&&calendarSyncState.state==='fresh';
     const label=new Date(date+'T12:00:00').toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'});
@@ -619,7 +620,7 @@ function renderQuickCalendar(){
 function renderAppointmentView(){
   const list=$('#apptList');if(!list)return;
   if(!appointmentDate)appointmentDate=localAppointmentDate();
-  const today=localAppointmentDate(),minimum=today,maximum=shiftAppointmentDate(today,88);
+  const today=localAppointmentDate(),minimum=travelCalendarMinimum(today),maximum=shiftAppointmentDate(today,88);
   if(appointmentDate<minimum || appointmentDate>maximum)appointmentDate=today;
   const input=$('#appointmentsDate');input.value=appointmentDate;input.min=minimum;input.max=maximum;
   $('#appointmentsPrevious').disabled=appointmentDate<=minimum;$('#appointmentsNext').disabled=appointmentDate>=maximum;
@@ -629,7 +630,8 @@ function renderAppointmentView(){
   const days=JamesCalendarSync.appointmentDays(appointmentDate,appointmentMode).filter(x=>x.date<=maximum);
   const label=day=>day.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'});
   const coverage=calendarSyncState.hasData?(calendarSyncState.state==='fresh'&&calendarSyncState.complete?'Selected Google calendars read successfully.':calendarSyncState.state==='stale'?'Refresh failed; showing previously received events.':'Coverage incomplete; some events may be missing.'):'Calendar unavailable; these dates have not been verified.';
-  $('#appointmentsViewStatus').textContent=`${label(days[0].day)}${days.length>1?' through '+label(days.at(-1).day):''} · ${coverage}`;
+  const periodCoverage=appointmentDate<today?'Historical appointment coverage is not verified.':coverage;
+  $('#appointmentsViewStatus').textContent=`${label(days[0].day)}${days.length>1?' through '+label(days.at(-1).day):''} · ${periodCoverage}`;
   list.replaceChildren();
   for(const day of days){
     const group=document.createElement('section');group.className='appointment-day';group.dataset.date=day.date;list.append(group);
@@ -639,7 +641,7 @@ function renderAppointmentView(){
     const result=JamesCalendarSync.eventsForDay(JamesCalendarSync.displayCalendarEvents(liveEvents),day.day);
     for(const event of result.allDay){const article=document.createElement('article'),time=document.createElement('div'),details=document.createElement('div'),title=document.createElement('h4'),source=document.createElement('p');time.textContent='All day';title.textContent=event.title;source.textContent=event.calendarName||'Google Calendar';details.append(title,source);const button=document.createElement('button');button.type='button';button.textContent='Open';button.onclick=()=>openCalendarEvent(event);article.append(time,details,button);group.append(article);}
     for(const event of result.timed){const article=document.createElement('article'),time=document.createElement('div'),details=document.createElement('div'),title=document.createElement('h4'),location=document.createElement('p'),button=document.createElement('button');time.textContent=JamesCalendarSync.flightTimeLabel(event[5])||pretty(event[0]);title.textContent=JamesCalendarSync.flightCardTitle(event[5],event[2]);location.textContent=event[3];details.append(title,location);button.textContent='Open';button.onclick=()=>openCalendarEvent(event);article.append(time,details,button);group.append(article);}
-    if(!trips.length&&!result.timed.length&&!result.allDay.length){const empty=document.createElement('p');empty.textContent=calendarSyncState.hasData&&calendarSyncState.complete&&calendarSyncState.state==='fresh'?'No events returned for this date from the selected Google calendars.':'No events available for this date; the schedule is not verified.';group.append(empty);}
+    if(!trips.length&&!result.timed.length&&!result.allDay.length){const empty=document.createElement('p');empty.textContent=day.date>=today&&calendarSyncState.hasData&&calendarSyncState.complete&&calendarSyncState.state==='fresh'?'No events returned for this date from the selected Google calendars.':'No events available for this date; the schedule is not verified.';group.append(empty);}
   }
 }
 function buildCalendar(){

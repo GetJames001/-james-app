@@ -1219,7 +1219,7 @@ html[data-theme=light] .james-shell .intel-strip>.briefing-wardrobe{background:#
 #app .mag-grid>.mag-tile:nth-last-child(-n+2) {grid-column:span 3;aspect-ratio:2.05}
 .mag-tile span em,.mag-tile span small {display:block;font-size:.58em;margin-top:.25em}
 .mag-tile span small {color:#efd29a}
-#app .travel-feature {background:linear-gradient(90deg,#08111ee6,rgba(8,17,30,.53) 52%,transparent),url(assets/lifestyle/travel.jpg) center/cover;border-radius:6px;padding:clamp(18px,3vw,45px);min-height:clamp(240px,32vw,420px);color:#fff6e6}
+#app .travel-feature {background:linear-gradient(90deg,#08111ee6,rgba(8,17,30,.53) 52%,transparent),var(--trip-cover,linear-gradient(#253c50,#152433)) center/cover;border-radius:6px;padding:clamp(18px,3vw,45px);min-height:clamp(240px,32vw,420px);color:#fff6e6}
 #app .travel-feature h2,#app .travel-feature h3 {color:#fff7e9}
 #app .edition-tabs {display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #app .edition-tabs button {padding:.35em .7em;min-height:36px}
@@ -1410,3 +1410,12 @@ html[data-theme=light] .james-shell .intel-strip>.briefing-wardrobe{background:#
 /* Briefing voice keeps controls available without showing a transcript. */
 .james-voice-panel[data-compact="true"]{width:max-content;max-width:min(420px,calc(100vw - 40px));padding:8px 12px;max-height:min(40vh,300px)}
 .james-voice-panel[data-compact="true"] p{margin:0 0 3px}
+
+/* Travel does not reuse a photo when the destination is unknown. */
+#tripPlaces .mag-tile {background-color:#223850}
+#tripPlaces .trip-sight {min-width:0}
+#tripPlaces .trip-photo-credit,#tripCoverCredit a {display:inline-block;font-size:.73rem;color:#eee0c4;padding:.35rem 0;overflow-wrap:anywhere}
+#tripCoverCredit:empty {display:none}
+#tripCoverCredit a {background:#142334d9;padding:.3rem .55rem;margin-top:.5rem;border-radius:4px}
+#tripWeather:not([hidden]) {margin:1rem 0}
+#tripWeatherValues p {margin:.35rem 0 .6rem}

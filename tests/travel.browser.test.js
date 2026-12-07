@@ -72,6 +72,7 @@ require('node:test')('Travel defaults to current and planned, with finished trip
  const b=await chromium.launch(process.env.TEST_CHROMIUM_PATH?{executablePath:process.env.TEST_CHROMIUM_PATH,args:['--no-sandbox']}:{});
  try{
   const page=await b.newPage({viewport:{width:390,height:844}, timezoneId:'America/Los_Angeles',reducedMotion:'reduce'});
+  page.setDefaultTimeout(5000);
   await page.clock.setFixedTime(new Date('2098-12-06T12:00:00-08:00'));
   const trips={
    chicago:{title:'Chicago trip',start:'2098-12-03',end:'2098-12-04',stops:['Arrive in Chicago']},
@@ -96,9 +97,69 @@ require('node:test')('Travel defaults to current and planned, with finished trip
   await page.locator('nav [data-page="briefing"]').click();
   await page.locator('.intel-strip [data-action-page=travel]').click();
   await list.getByText('No current or planned trips.').waitFor({timeout:7000});
-  await page.goto('https://test.invalid/#travel/chicago');
+  await page.locator('nav [data-page="appointments"]').click();
+  await page.locator('#appointmentsDate').fill('2098-12-03');
+  await page.locator('#apptList a.trip-link').click();
   await list.getByRole('heading',{name:'Chicago trip',exact:true}).waitFor({timeout:7000});
   assert.equal(await list.getByText('Driving trip',{exact:true}).count(),0);
-  assert.equal(await page.locator('#tripGuide').isVisible(),false);
+  assert.equal(await page.locator('#tripWeather').isVisible(),false);
+  assert.match(await page.locator('#tripGuideTitle').textContent(),/Chicago/);
  }finally{await b.close();}
+});
+
+require('node:test')('Travel switches between destination photos and dates without showing stale data',async()=>{
+ const b=await chromium.launch(process.env.TEST_CHROMIUM_PATH?{executablePath:process.env.TEST_CHROMIUM_PATH,args:['--no-sandbox']}:{});
+ try {
+  const page=await b.newPage({viewport:{width:390,height:844}, timezoneId:'America/Los_Angeles',reducedMotion:'reduce'});
+  page.setDefaultTimeout(5000);
+  await page.clock.setFixedTime(new Date('2098-12-06T12:00:00-08:00'));
+  const trips={
+   chicago:{title:'Chicago trip',start:'2098-12-07',end:'2098-12-08',stops:['Chicago']},
+   la:{title:'Los Angeles trip',destinationCity:'Los Angeles',destinationState:'CA',destinationZip:'90012',start:'2098-12-09',stops:['Los Angeles']},
+   boise:{title:'Trip to Boise',start:'2098-12-10',stops:['Boise']}
+  };
+  const forecasts=[];
+  await page.route('https://test.invalid/**',async r=>{
+    const u=new URL(r.request().url()),path=u.pathname.slice(1)||'index.html';
+    if(path==='api/james/files'){
+      const id=u.searchParams.get('id');
+      return r.fulfill({json:id?{file:{id,name:id+'.james-trip.json',content:Buffer.from(JSON.stringify(trips[id])).toString('base64'),size:50}}:
+        {files:Object.keys(trips).map(id=>({id,name:id+'.james-trip.json',size:50}))}});
+    }
+    if(path==='api/lifestyle/feed'){
+      const city=u.searchParams.get('city')||'';
+      const name=city.includes('Chicago')?'Chicago':city.includes('Los Angeles')?'Los Angeles':null;
+      const title=name==='Chicago'?'Millennium Park':'Griffith Observatory';
+      const imageUrl='https://upload.wikimedia.org/fixture/'+encodeURIComponent(title)+'.jpg';
+      const photo={title,imageUrl,sourceUrl:'https://commons.wikimedia.org/wiki/File:Fixture.jpg',credit:'Fixture image credit',license:'CC BY'};
+      return r.fulfill({json:name?{destination:name,cover:photo,items:[photo]}:{destination:null,cover:null,items:[]}});
+    }
+    if(path==='api/travel/forecast'){
+      const [location,date,zip]=['location','date','postalCode'].map(k=>u.searchParams.get(k));
+      forecasts.push([location,date,zip]);
+      return r.fulfill({json:{status:'ready',date,location:{name:location,region:''},values:{weather_code:0,temperature_2m_max:60},units:{temperature_2m_max:'°F'}}});
+    }
+    if(!path.includes('..')&&fs.existsSync(path)&&fs.statSync(path).isFile())return r.fulfill({path});
+    return r.fulfill({json:{}});
+  });
+  await page.route('https://upload.wikimedia.org/**',r=>r.fulfill({status:200,contentType:'image/svg+xml',body:'<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><path d="M0 0h8v8H0z"/></svg>'}));
+  await page.goto('https://test.invalid/#travel');
+  await page.locator('#tripPlaces').getByRole('link',{name:/Millennium Park/}).waitFor();
+  assert.match(await page.locator('.travel-feature').getAttribute('style'),/Millennium%20Park/);
+  await page.locator('#tripWeather').getByText(/High 60°F/).waitFor();
+  await page.locator('#travelCards a').filter({hasText:'Los Angeles trip'}).click();
+  await page.locator('#tripPlaces').getByRole('link',{name:/Griffith Observatory/}).waitFor();
+  assert.match(await page.locator('.travel-feature').getAttribute('style'),/Griffith%20Observatory/);
+  await page.locator('#tripWeather').getByText(/Los Angeles, CA.*Dec 9/).waitFor();
+  const count=forecasts.length;
+  await page.getByRole('button',{name:'Update weather',exact:true}).click();
+  await page.locator('#tripWeather').getByText(/Los Angeles, CA.*Dec 9/).waitFor();
+  assert.equal(forecasts.length,count+1);
+  await page.locator('#travelCards a').filter({hasText:'Trip to Boise'}).click();
+  await page.locator('#tripPlaces').getByRole('link',{name:/Explore Boise/}).waitFor();
+  assert.ok(!(await page.locator('.travel-feature').getAttribute('style'))?.includes('--trip-cover'));
+  assert.equal(await page.locator('#tripPlaces img').count(),0);
+  assert.ok(forecasts.some(args=>JSON.stringify(args)===JSON.stringify(['Chicago, IL','2098-12-07',null])));
+  assert.ok(forecasts.some(args=>JSON.stringify(args)===JSON.stringify(['Los Angeles, CA','2098-12-09','90012'])));
+ } finally {await b.close();}
 });
