@@ -237,3 +237,77 @@ test('voice surfaces missing input, transcription and provider failures instead 
   assert.equal(await page.evaluate(()=>window.controller.diagnostics().inputTranscription),null);assert.equal(await page.evaluate(()=>window.state),'listening');assert.doesNotMatch(await page.locator('.james-voice-panel').textContent(),/Stale old question/);await page.evaluate(()=>window.controller.close());
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
+
+test('QA rehearsal yields the floor during active playback and accepts a fresh thought',async t=>{
+ const server=http.createServer((req,res)=>{
+  if(req.url==='/'){res.setHeader('Content-Type','text/html');return res.end('<link rel="stylesheet" href="/styles.css"><button id="jamesOrb" class="orb mini persistent-orb">James</button><button id="voice">Talk</button><button id="settings">Voice settings</button><script src="/voice-session.js"></script>');}
+  if(req.url!=='/assets/orb/james-concierge.svg'&&!/^\/(?:styles\.css|voice-session\.js|realtime-coordinator\.mjs|conversation-bridge\.mjs|turn-timing\.mjs)$/.test(req.url)){res.statusCode=404;return res.end();}
+  res.setHeader('Content-Type',req.url.endsWith('.css')?'text/css':req.url.endsWith('.svg')?'image/svg+xml':'text/javascript');res.end(fs.readFileSync(path.join(__dirname,'..',req.url.slice(1))));
+ });await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const browser=await chromium.launch();
+ try{
+  const page=await browser.newPage();await page.clock.install();await page.goto('http://127.0.0.1:'+server.address().port);
+  await page.evaluate(()=>{
+   const scope={accountId:'account-fixture',conversationId:'conversation-fixture',generation:1};window.framesSent=[];window.remembered=[];window.peers=0;window.trackStops=0;window.state='idle';window.opened=[];
+   const owner={current:()=>scope,snapshotIdentity:async()=>scope};
+   class Peer{constructor(){window.peers++;window.peer=this;}createDataChannel(){const channel={readyState:'open',send:data=>window.framesSent.push(JSON.parse(data)),close:()=>{}};window.channel=channel;return channel;}addTrack(){}async createOffer(){return {type:'offer',sdp:'v=0 synthetic'};}async setLocalDescription(){}async setRemoteDescription(){}close(){}}
+   const track={enabled:true,stop:()=>window.trackStops++},stream={getTracks:()=>[track],getAudioTracks:()=>[track]};
+   const ui={prepareVoice:async()=>({scope,history:[],identityOwner:owner}),verifyVoice:async()=>true,detachVoice:()=>{},context:()=>({page:window.contextPage||'files',timezone:'America/Los_Angeles'}),navigate:async door=>{window.opened.push(door);return {status:'ready'};},interruptVoiceReply:()=>{},rememberVoice:async(...args)=>window.remembered.push(args)};
+   const createElement=document.createElement.bind(document);document.createElement=(tag,...args)=>{const node=createElement(tag,...args);if(tag==='audio')window.voiceAudio=node;return node;};Peer.prototype.getAudioMuted=()=>window.voiceAudio.muted;
+   window.prepared=[];window.forecasts=[];window.controller=JamesVoiceSession.mount({ui,practiceVisit:true,readTrips:async()=>({status:'ready',trips:[{title:'Las Vegas to Eugene',start:'2026-11-22',stops:['Reno overnight','Bend for 3 hours']}]}),readForecast:async args=>{window.forecasts.push(args);return {status:'ready',date:args.date,location:args.location,coverage:'daily city forecast'};},readBriefing:()=>({calendar:{google:{hasData:true,state:'fresh',complete:true,fetchedAt:new Date().toISOString()}}}),prepareAppointment:async details=>{window.prepared.push(details);return {status:"review_required"};},orb:document.querySelector('#jamesOrb'),button:document.querySelector('#voice'),settingsButton:document.querySelector('#settings'),readWeather:()=>({status:'ready',daylight:{sunrise:'2026-11-06T06:10',sunset:'2026-11-06T16:40',timezone:'America/Los_Angeles'}}),setState:value=>{window.state=value;const orb=document.querySelector('#jamesOrb');orb.classList.remove('listening','thinking','speaking','connecting','muted');if(value!=='idle')orb.classList.add(value);},Peer,media:{getUserMedia:async()=>stream},fetcher:async()=>({ok:true,text:async()=>'v=0 answer'})});
+   window.emit=event=>window.channel.onmessage({data:JSON.stringify(event)});
+  });
+
+  await page.locator('#voice').click();
+  await page.waitForFunction(()=>!!window.channel);
+  const send=event=>page.evaluate(event=>window.emit(event),event);
+  const requests=()=>page.evaluate(()=>framesSent.filter(e=>e.type==='response.create').length);
+  const start=id=>send({type:'input_audio_buffer.speech_started',item_id:id});
+  const partial=(id,delta)=>send({type:'conversation.item.input_audio_transcription.delta',item_id:id,delta});
+  async function finish(id,words){
+   for(const type of ['speech_stopped','committed'])await send({type:'input_audio_buffer.'+type,item_id:id});
+   await send({type:'conversation.item.input_audio_transcription.completed',item_id:id,transcript:words});
+  }
+  async function play(id){
+   await page.evaluate(id=>{
+    const req=framesSent.filter(e=>e.type==='response.create').at(-1);
+    emit({type:'response.created',response:{id,metadata:req.response.metadata}});
+    emit({type:'output_audio_buffer.started',response_id:id});
+   },id);
+  }
+  await send({type:'session.created'});
+  await t.test('silent opening and mid-sentence pause',async()=>{
+   assert.equal(await requests(),0);
+   await start('question'); await partial('question','Before the visit');
+   await page.clock.fastForward(1500); assert.equal(await requests(),0);
+   await finish('question','Before the visit, what should I know?');
+   await page.waitForFunction(()=>framesSent.some(e=>e.type==='response.create'));
+  });
+  await play('briefing');
+  await start('change');await partial('change','Actually');
+  await t.test('recognized interruption mutes active audio and cancels the response',async()=>{
+   assert.equal(await page.evaluate(()=>voiceAudio.muted && framesSent.some(e=>e.type==='response.cancel'&&e.response_id==='briefing')),true);
+  });
+  await finish('change','James, be quiet.');
+  await t.test('silence survives late playback and completion',async()=>{
+   await send({type:'output_audio_buffer.started',response_id:'briefing'});
+   await send({type:'response.done',response:{id:'briefing',status:'completed',output:[]}});
+   await page.clock.fastForward(2000);assert.equal(await requests(),1);
+   assert.equal(await page.evaluate(()=>voiceAudio.muted),true);
+  });
+  await t.test('same microphone accepts the next ordinary question',async()=>{
+   assert.equal(await page.evaluate(()=>controller.active()&&peers===1&&trackStops===0),true);
+   await start('fresh');await finish('fresh','Which customer is next?');
+   await page.waitForFunction(()=>framesSent.filter(e=>e.type==='response.create').length===2);
+  });
+  await play('second');await start('correction');await partial('correction','The appointment moved');
+  await t.test('ordinary correction yields before the speaker finishes',async()=>{
+   assert.equal(await page.evaluate(()=>voiceAudio.muted),true);
+  });
+  await finish('correction','The appointment moved to Friday.');
+  await page.waitForFunction(()=>framesSent.filter(e=>e.type==='response.create').length===3);
+  await play('third');await start('quiet');await finish('quiet','Give me a second to think.');
+  await t.test('conversational request for time produces no new reply',async()=>{
+   assert.equal(await requests(),3);
+  });
+ }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
