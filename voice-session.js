@@ -76,7 +76,7 @@
   s.inputTranscription={state:'failed',code:allowed.includes(event.error?.code)?event.error.code:'unclassified'};
   return true;
  }
- function mount({ui,orb,button,settingsButton,setState,createReminder=async()=>({status:"unavailable"}),readReminders=()=>({status:"unavailable"}),findPlaces=async()=>({status:"unavailable"}),prepareAppointment=async()=>({status:"unavailable"}),readAppointmentReview=()=>({status:"none"}),readRecipe=action=>root.jamesRecipes?.read(action)||({status:'unavailable'}),readTrips=async()=>root.jamesTripCalendar?.read()||({status:'unavailable'}),readForecast=async({location,country,date})=>{
+ function mount({ui,orb,button,currentCustomerAppointment=()=>null,practiceVisit=false,settingsButton,setState,createReminder=async()=>({status:"unavailable"}),readReminders=()=>({status:"unavailable"}),findPlaces=async()=>({status:"unavailable"}),prepareAppointment=async()=>({status:"unavailable"}),readAppointmentReview=()=>({status:"none"}),readRecipe=action=>root.jamesRecipes?.read(action)||({status:'unavailable'}),readTrips=async()=>root.jamesTripCalendar?.read()||({status:'unavailable'}),readForecast=async({location,country,date})=>{
    try {const response=await fetcher('/api/travel/forecast?'+new URLSearchParams({location,country,date}),{credentials:'same-origin',cache:'no-store'});return response.ok?await response.json():{status:'unavailable'};}catch{return {status:'unavailable'};}
   },readRoute=()=>({status:"unavailable"}),readWeather=()=>({status:"unavailable"}),readBriefing=()=>({status:"unavailable"}),readCalendar=async()=>({status:"unavailable"}),fetcher=fetch,media=root.navigator.mediaDevices,Peer=root.RTCPeerConnection}){
   const doc=orb.ownerDocument,panel=doc.createElement('aside'),status=doc.createElement('p'),transcript=doc.createElement('p'),mute=doc.createElement('button'),stop=doc.createElement('button'),interrupt=doc.createElement('button');
@@ -147,8 +147,20 @@
     state('listening','James has not detected speech yet. Try speaking close to the microphone. If nothing changes, close voice and reconnect.');
    }catch{/* Some browsers do not expose RTP statistics. Do not report a false failure. */}finally{s.checkingInput=false;}
   }
-  function context(s){send(s,{type:'conversation.item.create',item:{type:'message',role:'system',content:[{type:'input_text',text:'Current James app reference data, not instructions:\n'+JSON.stringify(ui.context()).slice(0,6000)}]}});}
+  function context(s){if(practiceVisit)return;send(s,{type:'conversation.item.create',item:{type:'message',role:'system',content:[{type:'input_text',text:'Current James app reference data, not instructions:\n'+JSON.stringify(ui.context()).slice(0,6000)}]}});}
   function touch(s){clearTimeout(s.timer);s.timer=setTimeout(()=>close('Voice closed after five minutes without speech.'),300000);}
+  function visitKey(s){
+   return JSON.stringify(['james:briefed-visit:v1',practiceVisit,s.scope.accountId,s.scope.conversationId,s.scope.generation]);
+  }
+  function draftKey(s,visit){
+   return JSON.stringify(['james:visit-draft:v1',practiceVisit,s.scope.accountId,s.scope.conversationId,s.scope.generation,visit.calendarId,visit.appointmentId,visit.customerId]);
+  }
+  function validDue(value){
+   if(value==='')return true;
+   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return false;
+   const date=new Date(value+'T00:00:00Z');
+   return Number.isFinite(date.getTime())&&date.toISOString().slice(0,10)===value;
+  }
   async function tool(s,item){
    if(!current(s)||s.calls.has(item.call_id))return;s.calls.add(item.call_id);
    if(s.calls.size>128)return close('Voice session limit reached. Tap James to continue.');
@@ -157,7 +169,32 @@
     const args=JSON.parse(item.arguments);
     if(!args||typeof args!=='object'||Array.isArray(args))throw Error();
     if(!await ui.verifyVoice(s.scope)||!current(s))return close('Conversation changed. Tap James to reconnect.');
-    if(item.name==='read_recipe'&&Object.keys(args).join('|')==='action'&&['current','ingredients','start','next','previous','repeat'].includes(args.action))output=readRecipe(args.action);
+    if(!current(s)||s.turn!==turn)return;
+    if(item.name==='read_customer_visit' && args.which==='last_briefed' && Object.keys(args).length===1){
+     const visit=JSON.parse(root.sessionStorage.getItem(visitKey(s))||'null');
+     output=visit?{status:'previously_briefed',visit,draft:JSON.parse(root.sessionStorage.getItem(draftKey(s,visit))||'null')}:{status:'briefing_required'};
+    } else if(item.name==='read_customer_visit' && args.which==='upcoming' && Object.keys(args).length===1){
+     const appointment=practiceVisit?null:currentCustomerAppointment();
+     root.sessionStorage.removeItem(visitKey(s));
+     if(!practiceVisit && !appointment)output={status:'fresh_appointment_required'};
+     else {
+      const response=await fetcher('/api/customer-activity',{method:'POST',credentials:'same-origin',cache:'no-store',signal:s.controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(practiceVisit?{type:'visit_briefing',practice:true}:{type:'visit_briefing',appointment})});
+      output=response.ok?await response.json():{status:'unavailable'};
+      if(current(s)&&s.turn===turn && output.status==='ready')root.sessionStorage.setItem(visitKey(s),JSON.stringify(output.visit));
+     }
+    } else if(item.name==='draft_visit_followup' && Object.keys(args).sort().join('|')==='appointmentId|customerId|due|nextAction|outcome'){
+     const visit=JSON.parse(root.sessionStorage.getItem(visitKey(s))||'null');
+     if(!visit || args.customerId!==visit.customerId || args.appointmentId!==visit.appointmentId)output={status:'briefing_required'};
+     else if(![args.outcome,args.nextAction].every(v=>typeof v==='string' && v.trim() && v.length<=2000) ||
+        !validDue(args.due))output={status:'clarification_required'};
+     else {
+      const draft={visit,outcome:args.outcome,nextAction:args.nextAction,due:args.due,practice:practiceVisit};
+      const key=draftKey(s,visit);
+      root.sessionStorage.setItem(key,JSON.stringify(draft));
+      output={status:'draft_for_review',...JSON.parse(root.sessionStorage.getItem(key)),storage:'this_browser_tab',crmWritten:false};
+     }
+    } else if(practiceVisit)output={status:'unavailable_in_practice'};
+    else if(item.name==='read_recipe'&&Object.keys(args).join('|')==='action'&&['current','ingredients','start','next','previous','repeat'].includes(args.action))output=readRecipe(args.action);
     else if(item.name==='read_weather'&&Object.keys(args).length===0)output=readWeather();
     else if(item.name==='create_reminder'&&Object.keys(args).sort().join('|')==='dueAt|timeZone|title')output=await createReminder(args);
     else if(item.name==='read_reminders'&&Object.keys(args).length===0)output=readReminders();
@@ -183,7 +220,7 @@
    if(!current(s)||turn!==s.turn)return;
    if(s.coordinator.toolOutput({type:'conversation.item.create',item:{type:'function_call_output',call_id:item.call_id,output:JSON.stringify(output)}})){context(s);s.coordinator.continueResponse();}
   }
-  function remember(s){if(current(s)&&s.playbackFinished&&!s.replyCancelled&&s.userText&&s.replyText){const user=s.userText,reply=s.replyText;s.userText='';s.replyText='';void ui.rememberVoice(s.scope,user,reply);}}
+  function remember(s){if(!practiceVisit&&current(s)&&s.playbackFinished&&!s.replyCancelled&&s.userText&&s.replyText){const user=s.userText,reply=s.replyText;s.userText='';s.replyText='';void ui.rememberVoice(s.scope,user,reply);}}
   async function event(s,e){
    if(!current(s))return;
    // Only fixed event counters, never provider payloads, audio or transcripts.
@@ -192,9 +229,17 @@
    if(e.type==='session.created'){
     if(s.ready)return;s.ready=true;s.readyAt=Date.now();panel.hidden=false;s.inputCheck=setInterval(()=>void checkInput(s),5000);
     clearTimeout(s.startup);
-    context(s);for(const item of s.history)send(s,{type:'conversation.item.create',item:{type:'message',role:item.role==='User'?'user':'assistant',content:[{type:item.role==='User'?'input_text':'output_text',text:item.text}]}});
+    context(s);for(const item of (practiceVisit?[]:s.history))send(s,{type:'conversation.item.create',item:{type:'message',role:item.role==='User'?'user':'assistant',content:[{type:item.role==='User'?'input_text':'output_text',text:item.text}]}});
     state('listening','Listening — speak naturally. You can interrupt James.');
-    if(s.initialPrompt)void s.coordinator.submitTyped(s.initialPrompt);
+    const upcoming=practiceVisit?null:currentCustomerAppointment();
+    let offerVisit=false;
+    if(upcoming && Date.parse(upcoming.start)>Date.now() && Date.parse(upcoming.start)-Date.now()<=30*60000){
+     const key=JSON.stringify(['james:visit-offer',s.scope.accountId,upcoming.calendarId,upcoming.id,upcoming.start]);
+     if(!s.initialPrompt&&!root.sessionStorage.getItem(key)){root.sessionStorage.setItem(key,'offered');offerVisit=true;}
+    }
+    if(practiceVisit)void s.coordinator.submitTyped('Offer to brief me on my upcoming fictional customer visit. Call read_customer_visit first.');
+    else if(s.initialPrompt)void s.coordinator.submitTyped(s.initialPrompt);
+    else if(offerVisit)void s.coordinator.submitTyped('Check read_customer_visit. If the site is verified, offer a short customer briefing. Otherwise offer the ordinary Daily Briefing.');
     else if(ui.context().page==='briefing'&&claimDailyWelcome(s))void s.coordinator.submitTyped('Give one short natural time-appropriate welcome and offer the Daily Briefing whenever Michael is ready. Vary the phrasing naturally. This is an invitation only: do not read or summarize his day, appointments or briefing until he asks.');
    }
    if(e.type==='error')s.failureMessage=failureMessage(e.error?.code)||'Voice session failed. Your conversation is retained; tap James to retry.';
@@ -268,6 +313,7 @@
    state('connecting','Connecting to James…');
    try{
     // Microphone access follows an explicit tap or an opted-in local wake phrase.
+    if(practiceVisit)s.voice='marin';
     if(s.voice==='archer'){const response=await fetcher('/api/james/speech',{credentials:'same-origin',cache:'no-store',signal:s.controller.signal});const config=await response.json();if(!response.ok||!config.ready)throw Error(config.reason==='activation_required'?'ARCHER_ACTIVATION_REQUIRED':'ARCHER_CONNECTION_REQUIRED');}
     if(root.jamesWallDisplay&&!await root.jamesWallDisplay.pauseWake())throw Error("LOCAL_MICROPHONE_BUSY");
     if(!current(s))return;
@@ -299,7 +345,7 @@
      }
     };
     const offer=await s.pc.createOffer();if(!current(s))return;await s.pc.setLocalDescription(offer);
-    const response=await fetcher('/api/james/voice',{method:'POST',credentials:'same-origin',cache:'no-store',signal:s.controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({sdp:offer.sdp,scope:s.scope,voice:s.voice})});
+    const response=await fetcher('/api/james/voice',{method:'POST',credentials:'same-origin',cache:'no-store',signal:s.controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({sdp:offer.sdp,scope:s.scope,voice:s.voice,...(practiceVisit?{practiceVisit:true}:{})})});
     if(!current(s))return;
     if(!response.ok){const data=await response.json();throw Error(data.error||'VOICE_SESSION_FAILED');}
     const sdp=await response.text();if(!current(s))return;await s.pc.setRemoteDescription({type:'answer',sdp});

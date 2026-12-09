@@ -755,8 +755,8 @@ function handleReturnPage(){
     history.replaceState(history.state, '', window.location.pathname + window.location.search);
   }
 }
-window.addEventListener('hashchange',handleReturnPage);
 function intro(){
+  window.addEventListener('hashchange',handleReturnPage);
   handleReturnPage();
   JamesWelcome.start({ onResume: () => {
     let savedPage = 'briefing';
@@ -1648,7 +1648,15 @@ if (personalMailDetailBack) {
   for(const button of document.querySelectorAll('[data-action-page]'))button.onclick=()=>page(button.dataset.actionPage);
   $('#workbenchFiles').onclick=()=>page('files');
   $('#filesWorkbenchBack').onclick=()=>page('workbench');
-  window.jamesVoice=window.JamesVoiceSession.mount({ui:window.jamesConversationUI,orb:$('#jamesOrb'),button:$('#voiceJamesButton'),settingsButton:$('#voiceSettingsOpen'),setState:setOrbState,createReminder:details=>window.jamesReminders.create(details),readReminders:()=>window.jamesReminders.read(),findPlaces:findJamesPlaces,prepareAppointment:details=>window.jamesAppointments.prepare(details),readAppointmentReview:()=>window.jamesAppointments.read(),readRoute:readJamesRoute,readWeather:readJamesWeather,readBriefing:readJamesBriefing,readCalendar:async date=>{try{applyGoogleEvents(await JamesCalendarSync.readCalendar(fetch));await refreshHotmailCalendar();}catch{calendarSyncState.state=calendarSyncState.hasData?'stale':'unavailable';}return readJamesCalendar(date);}});
+  function currentCustomerAppointment(){
+    if(!/^james-isolated-qa-1bd8f93-[a-z0-9-]+-james-cb7a\.vercel\.app$/.test(location.hostname))return null;
+    const event=nextAppointment()?.[5];
+    const age=Date.now()-Date.parse(calendarSyncState.fetchedAt);
+    if(!event || calendarSyncState.state!=='fresh' || !(age>=0 && age<=300000) ||
+       !googleEvents.some(e=>e.id===event.id && e.calendarId===event.calendarId) || isOnlineAppointment(event))return null;
+    return {id:event.id,calendarId:event.calendarId,title:event.title,location:event.location,start:event.start};
+  }
+  window.jamesVoice=window.JamesVoiceSession.mount({currentCustomerAppointment,practiceVisit:window.location.hash==='#qa-customer-visit',ui:window.jamesConversationUI,orb:$('#jamesOrb'),button:$('#voiceJamesButton'),settingsButton:$('#voiceSettingsOpen'),setState:setOrbState,createReminder:details=>window.jamesReminders.create(details),readReminders:()=>window.jamesReminders.read(),findPlaces:findJamesPlaces,prepareAppointment:details=>window.jamesAppointments.prepare(details),readAppointmentReview:()=>window.jamesAppointments.read(),readRoute:readJamesRoute,readWeather:readJamesWeather,readBriefing:readJamesBriefing,readCalendar:async date=>{try{applyGoogleEvents(await JamesCalendarSync.readCalendar(fetch));await refreshHotmailCalendar();}catch{calendarSyncState.state=calendarSyncState.hasData?'stale':'unavailable';}return readJamesCalendar(date);}});
   window.jamesWallDisplay=window.JamesWallDisplay.mount({settingsButton:$('#displaySettingsOpen'),app:$('#app'),navigate:id=>page(id),read:()=>({weather:$('#weatherTemp').textContent==='—'?'':$('#weatherTemp').textContent+' · '+$('#weatherDetail').textContent,nextAppointment:$('#nextTitle').textContent+' · '+$('#nextType').textContent,reminders:window.jamesReminders.read()})});
   window.jamesVoice.showExternalLaunch();
   window.addEventListener('pagehide',()=>window.jamesConversationUI?.suspend());
