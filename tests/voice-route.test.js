@@ -17,8 +17,24 @@ test('voice validates current host conversation and bounded input before calling
 test('voice retains key server-side, uses correlated manual turns and only allowlisted read, review and navigation tools',async()=>{
  let form,headers;const handler=createHandler({store:{execute:async()=>({...scope,status:'ready'})},fetchImpl:async(url,options)=>{assert.equal(url,'https://api.openai.com/v1/realtime/calls');form=options.body;headers=options.headers;return {ok:true,text:async()=>'v=0\r\nanswer'}},env:{OPENAI_API_KEY:'synthetic-private-key'}});
  const response=res();await handler(req(),response);assert.equal(response.code,200);assert.equal(response.body,'v=0\r\nanswer');assert.doesNotMatch(response.body,/private-key/);assert.equal(headers.Authorization,'Bearer synthetic-private-key');
- const session=JSON.parse(form.get('session'));assert.equal(session.audio.output.voice,'marin');assert.match(session.instructions,/adjust the length/);assert.match(session.instructions,/detailed explanation or customer briefing/);assert.deepEqual(session.audio.input.noise_reduction,{type:'far_field'});assert.deepEqual(session.audio.input.turn_detection,{type:'server_vad',threshold:0.5,prefix_padding_ms:300,silence_duration_ms:1000,interrupt_response:false,create_response:false});
+ const session=JSON.parse(form.get('session'));assert.equal(session.audio.output.voice,'marin');assert.match(session.instructions,/adjust the length/);assert.match(session.instructions,/detailed explanation or customer briefing/);assert.deepEqual(session.audio.input.noise_reduction,{type:'far_field'});assert.deepEqual(session.audio.input.turn_detection,{type:'server_vad',threshold:0.5,prefix_padding_ms:300,silence_duration_ms:700,interrupt_response:false,create_response:false});
  assert.deepEqual(session.tools.map(t=>t.name),['read_recipe','create_reminder','read_reminders','find_places','read_trips','read_forecast','read_route','prepare_appointment','read_appointment_review','read_weather','read_briefing','read_calendar','ask_james','open_page']);assert.match(response.headers['Cache-Control'],/no-store/);assert.ok(session.tools.find(t=>t.name==='open_page').parameters.properties.page.enum.includes('wardrobe'));for(const page of ['lifestyle','recipes','fitness','workouts','garage','finance','growth'])assert.ok(session.tools.find(t=>t.name==='open_page').parameters.properties.page.enum.includes(page));assert.match(session.instructions,/wait for Michael to say next/);assert.match(session.instructions,/no fixed script/);assert.match(session.instructions,/Do not claim you read his closet/);
+});
+test('QA uses semantic turn completion and adaptive replies in both voice modes',async()=>{
+ const env={OPENAI_API_KEY:'synthetic-only',VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'qa/core-conversation-review-20261208',VERCEL_URL:'james-isolated-qa-1bd8f93-fixture-james-cb7a.vercel.app'};
+ for(const practice of [false,true]){
+  let session;
+  const handler=createHandler({env,store:{execute:async()=>({...scope,status:'ready'})},fetchImpl:async(_,options)=>{
+   session=JSON.parse(options.body.get('session'));return {ok:true,text:async()=>'v=0 fixture'};
+  }});
+  const request=req(),response=res();
+  if(practice)request.body.practiceVisit=true;
+  await handler(request,response);
+  assert.equal(response.code,200);
+  assert.deepEqual(session.audio.input.turn_detection,{type:'semantic_vad',eagerness:'auto',interrupt_response:false,create_response:false});
+  assert.match(session.instructions,/adjust the length/);
+  assert.match(session.instructions,/detailed explanation or customer briefing/);
+ }
 });
 test('provider rejection never masquerades as James sign-out or leaks provider details',async()=>{
  for(const status of [401,403,429,500]){const handler=createHandler({store:{execute:async()=>({...scope,status:'ready'})},fetchImpl:async()=>({ok:false,status,text:async()=>'PRIVATE_PROVIDER_DETAIL'}),env:{OPENAI_API_KEY:'synthetic-only'}});const response=res();await handler(req(),response);assert.equal(response.code,502);assert.doesNotMatch(JSON.stringify(response),/PRIVATE_PROVIDER_DETAIL|synthetic-only/);}
