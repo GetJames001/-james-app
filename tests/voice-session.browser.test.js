@@ -260,16 +260,25 @@ test('QA rehearsal yields the floor during active playback and accepts a fresh t
   await page.locator('#voice').click();
   await page.waitForFunction(()=>!!window.channel);
   const send=event=>page.evaluate(event=>window.emit(event),event);
-  const requests=()=>page.evaluate(()=>framesSent.filter(e=>e.type==='response.create').length);
+  const requests=()=>page.evaluate(()=>framesSent.filter(e=>e.type==='response.create' && !e.response?.metadata?.floor_item).length);
   const start=id=>send({type:'input_audio_buffer.speech_started',item_id:id});
   const partial=(id,delta)=>send({type:'conversation.item.input_audio_transcription.delta',item_id:id,delta});
-  async function finish(id,words){
+  async function finish(id,words,decision=null){
    for(const type of ['speech_stopped','committed'])await send({type:'input_audio_buffer.'+type,item_id:id});
    await send({type:'conversation.item.input_audio_transcription.completed',item_id:id,transcript:words});
+   if(decision)await decide(id,decision);
+  }
+  async function decide(id,decision){
+   const meta=await page.evaluate(id=>framesSent.find(f=>f.response?.metadata?.floor_item===id)?.response,id);
+   assert.deepEqual(meta.output_modalities,['text']);
+   assert.equal(meta.conversation,'none');
+   assert.equal(meta.tool_choice,'none');
+   assert.equal(meta.input.at(-1).id,id);
+   await send({type:'response.done',response:{metadata:meta.metadata,status:'completed',output:[{type:'message',content:[{type:'output_text',text:decision}]}]}});
   }
   async function play(id){
    await page.evaluate(id=>{
-    const req=framesSent.filter(e=>e.type==='response.create').at(-1);
+    const req=framesSent.filter(e=>e.type==='response.create' && !e.response?.metadata?.floor_item).at(-1);
     emit({type:'response.created',response:{id,metadata:req.response.metadata}});
     emit({type:'output_audio_buffer.started',response_id:id});
    },id);
@@ -279,15 +288,15 @@ test('QA rehearsal yields the floor during active playback and accepts a fresh t
    assert.equal(await requests(),0);
    await start('question'); await partial('question','Before the visit');
    await page.clock.fastForward(1500); assert.equal(await requests(),0);
-   await finish('question','Before the visit, what should I know?');
-   await page.waitForFunction(()=>framesSent.some(e=>e.type==='response.create'));
+   await finish('question','Before the visit, what should I know?','ANSWER');
+   await page.waitForFunction(()=>framesSent.some(e=>e.type==='response.create' && !e.response?.metadata?.floor_item));
   });
   await play('briefing');
   await start('change');await partial('change','Actually');
   await t.test('recognized interruption mutes active audio and cancels the response',async()=>{
    assert.equal(await page.evaluate(()=>voiceAudio.muted && framesSent.some(e=>e.type==='response.cancel'&&e.response_id==='briefing')),true);
   });
-  await finish('change','James, be quiet.');
+  await finish('change','James, be quiet.','HOLD');
   await t.test('silence survives late playback and completion',async()=>{
    await send({type:'output_audio_buffer.started',response_id:'briefing'});
    await send({type:'response.done',response:{id:'briefing',status:'completed',output:[]}});
@@ -296,18 +305,35 @@ test('QA rehearsal yields the floor during active playback and accepts a fresh t
   });
   await t.test('same microphone accepts the next ordinary question',async()=>{
    assert.equal(await page.evaluate(()=>controller.active()&&peers===1&&trackStops===0),true);
-   await start('fresh');await finish('fresh','Which customer is next?');
-   await page.waitForFunction(()=>framesSent.filter(e=>e.type==='response.create').length===2);
+   await start('fresh');await finish('fresh','Which customer is next?','ANSWER');
+   await page.waitForFunction(()=>framesSent.filter(e=>e.type==='response.create' && !e.response?.metadata?.floor_item).length===2);
   });
   await play('second');await start('correction');await partial('correction','The appointment moved');
   await t.test('ordinary correction yields before the speaker finishes',async()=>{
    assert.equal(await page.evaluate(()=>voiceAudio.muted),true);
   });
-  await finish('correction','The appointment moved to Friday.');
-  await page.waitForFunction(()=>framesSent.filter(e=>e.type==='response.create').length===3);
-  await play('third');await start('quiet');await finish('quiet','Give me a second to think.');
+  await finish('correction','The appointment moved to Friday.','ANSWER');
+  await page.waitForFunction(()=>framesSent.filter(e=>e.type==='response.create' && !e.response?.metadata?.floor_item).length===3);
+  await play('third');await start('quiet');await finish('quiet','Give me a second to think.','HOLD');
   await t.test('conversational request for time produces no new reply',async()=>{
    assert.equal(await requests(),3);
+  });
+  await t.test('unfinished speech stays available; late decisions cannot restart it',async()=>{
+   await start('fragment');await finish('fragment','There was another thing about the');
+   await start('continuation');await partial('continuation','loading dock');
+   await decide('fragment','ANSWER');
+   assert.equal(await requests(),3);
+   await finish('continuation','loading dock, I am still figuring it out.','HOLD');
+   await start('next');await finish('next','Can you read the delivery window back?','ANSWER');
+   const items=await page.evaluate(()=>framesSent.find(f=>f.response?.metadata?.floor_item==='next').response.input);
+   assert.ok(items.some(item=>item.id==='continuation'));
+   await page.waitForFunction(()=>framesSent.filter(e=>e.response?.metadata?.james_turn_id).length===4);
+  });
+  await t.test('a split non-speech annotation neither interrupts nor requests a reply',async()=>{
+   await play('fourth');await start('sound');await partial('sound','[throat');await partial('sound',' clear]');
+   await finish('sound','[throat clear]');
+   assert.equal(await page.evaluate(()=>voiceAudio.muted),false);
+   assert.equal(await requests(),4);
   });
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });

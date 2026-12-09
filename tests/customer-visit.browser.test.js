@@ -49,18 +49,20 @@ test('voice rehearsal waits for a spoken briefing request, keeps the site across
   });
   await page.click('#talk');await page.waitForFunction(()=>window.connected);
   await page.evaluate(()=>window.emit({type:'session.created'}));
-  assert.equal(await page.evaluate(()=>sentFrames.filter(e=>e.type==='response.create').length),0);
+  assert.equal(await page.evaluate(()=>sentFrames.filter(e=>e.type==='response.create'&&!e.response?.metadata?.floor_item).length),0);
   await page.evaluate(()=>{
    const item_id='spoken-request';
    for(const type of ['speech_started','speech_stopped','committed'])emit({type:'input_audio_buffer.'+type,item_id});
    emit({type:'conversation.item.input_audio_transcription.completed',item_id,transcript:'What should I know about my next visit?'});
   });
+  await page.waitForFunction(()=>sentFrames.some(f=>f.response?.metadata?.floor_item==='spoken-request'));
+  await page.evaluate(()=>emit({type:'response.done',response:{metadata:{floor_item:'spoken-request'},status:'completed',output:[{type:'message',content:[{type:'output_text',text:'ANSWER'}]}]}}));
   let count=0;
   async function call(name,args){
    const index=++count;
-   await page.waitForFunction(n=>window.sentFrames.filter(e=>e.type==='response.create').length>=n,index);
+   await page.waitForFunction(n=>window.sentFrames.filter(e=>e.type==='response.create'&&!e.response?.metadata?.floor_item).length>=n,index);
    await page.evaluate(({name,args,index})=>{
-    const metadata=window.sentFrames.filter(e=>e.type==='response.create').at(-1).response.metadata;
+    const metadata=window.sentFrames.filter(e=>e.type==='response.create'&&!e.response?.metadata?.floor_item).at(-1).response.metadata;
     const id='response-'+index;
     window.emit({type:'response.created',response:{id,metadata}});
     window.emit({type:'response.done',response:{id,status:'completed',output:[{type:'function_call',name,arguments:JSON.stringify(args),call_id:'tool-'+index}]}});
