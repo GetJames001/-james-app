@@ -25,7 +25,7 @@ export async function createRealtimeTurnCoordinator({identityOwner,scope,send,is
    try{
     if(q.signal.aborted)throw Error('Turn interrupted');
     turn.timer=schedule(()=>{if(pending===turn){fail('VOICE_TURN_TIMEOUT');}},90000);
-    if(q.origin==='typed')frame({type:'conversation.item.create',event_id:'input-'+q.turnId,item:{id:'item-'+q.turnId,type:'message',role:'user',content:[{type:'input_text',text:q.text}]}});
+    if(q.origin==='typed')frame({type:'conversation.item.create',event_id:'input-'+q.turnId,item:{type:'message',role:'user',content:[{type:'input_text',text:q.text}]}});
     frame(responseRequest(turn));
    }catch{if(pending===turn)fail('VOICE_TRANSPORT_FAILED');}
   });

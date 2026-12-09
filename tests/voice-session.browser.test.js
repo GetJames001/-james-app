@@ -23,6 +23,12 @@ test('voice stays across page changes, rejects stale playback events, and closes
   assert.equal(await page.locator('.james-voice-panel select').count(),0);await page.locator('#settings').click();assert.equal(await page.getByRole('dialog',{name:'James voice settings'}).isVisible(),true);assert.equal(await page.getByLabel('James voice',{exact:true}).inputValue(),'marin');await page.getByRole('button',{name:'Close settings'}).click();
   await page.locator('#voice').click();await page.waitForFunction(()=>!!window.channel);await page.evaluate(()=>window.emit({type:'session.created'}));
   assert.equal(await page.evaluate(()=>window.state),'listening');
+  // A detected sound while idle must not start a response before recognition.
+  await page.evaluate(()=>{
+   for(const type of ['speech_started','speech_stopped','committed'])emit({type:'input_audio_buffer.'+type,item_id:'idle-noise'});
+   emit({type:'conversation.item.input_audio_transcription.completed',item_id:'idle-noise',transcript:'[clears throat]'});
+  });
+  assert.equal(await page.evaluate(()=>framesSent.filter(e=>e.type==='response.create').length),0);
   assert.match(await page.locator('#jamesOrb').evaluate(el=>getComputedStyle(el).filter),/drop-shadow/);
   await page.getByRole('button',{name:'Mute microphone',exact:true}).click();assert.equal(await page.evaluate(()=>window.state),'muted');assert.equal(await page.locator('#jamesOrb').getAttribute('data-microphone'),'muted');
   await page.getByRole('button',{name:'Unmute microphone',exact:true}).click();assert.equal(await page.evaluate(()=>window.state),'listening');
@@ -88,6 +94,13 @@ test('voice stays across page changes, rejects stale playback events, and closes
     if(i!==0)emit({type:'output_audio_buffer.stopped',response_id:id});
    },i);
   }
+  await page.evaluate(()=>{
+   const item_id='yield-command';
+   for(const type of ['speech_started','speech_stopped','committed'])emit({type:'input_audio_buffer.'+type,item_id});
+   window.beforeYield=framesSent.filter(e=>e.type==='response.create').length;
+   emit({type:'conversation.item.input_audio_transcription.completed',item_id,transcript:'Let me finish.'});
+  });
+  assert.equal(await page.evaluate(()=>framesSent.filter(e=>e.type==='response.create').length),await page.evaluate(()=>beforeYield));
   assert.equal(await page.evaluate(()=>peers),1);
   await page.evaluate(()=>window.dispatchEvent(new Event('james-conversation-ended')));assert.equal(await page.evaluate(()=>window.controller.active()),false);assert.equal(await page.evaluate(()=>window.trackStops),1);
   await page.evaluate(()=>window.emit({type:'output_audio_buffer.started',response_id:'reply-1'}));assert.equal(await page.evaluate(()=>window.state),'idle');
@@ -101,6 +114,9 @@ test('voice stays across page changes, rejects stale playback events, and closes
   await page.locator('#voice').click();await page.waitForFunction(()=>window.peers===4);await page.evaluate(()=>window.emit({type:'session.created'}));
   await page.waitForFunction(()=>window.framesSent.some(e=>e.item?.content?.[0]?.text?.includes('This is an invitation only')));
   assert.equal(await page.evaluate(()=>window.framesSent.filter(e=>e.item?.content?.[0]?.text?.includes('This is an invitation only')).length),1);
+  await page.evaluate(()=>emit({type:'error',error:{type:'invalid_request_error',code:'invalid_value'}}));
+  assert.equal(await page.evaluate(()=>controller.active()),true,'a rejected welcome keeps the first connection listening');
+  assert.equal(await page.evaluate(()=>state),'listening');
   await page.evaluate(()=>window.controller.close());await page.locator('#voice').click();await page.waitForFunction(()=>window.peers===5);await page.evaluate(()=>window.emit({type:'session.created'}));
   assert.equal(await page.evaluate(()=>window.framesSent.filter(e=>e.item?.content?.[0]?.text?.includes('This is an invitation only')).length),1,'same-day reconnect stays quiet');await page.evaluate(()=>window.controller.close());
   await page.clock.setFixedTime(new Date('2026-11-12T16:00:00Z'));

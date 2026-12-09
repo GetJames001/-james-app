@@ -122,7 +122,7 @@
   const defaultCloseMessage='Voice is off. Tap James to talk again. Your conversation is retained.';
   // Keep only transport metadata after cleanup so a failed device test remains diagnosable.
   // Never retain audio, transcripts, account IDs or device labels here.
-  function diagnostic(s){return {build:'voice-check-7',active:!!s,phase:s?.phase||'idle',speechDetected:s?.heardSpeech===true,providerEvents:{...(s?.providerEvents||{})},inputTranscription:s?.inputTranscription||null,audioPackets:s?.audioPackets??null,inputProgress:s?.inputProgress||null,providerVad:s?.providerVad||null,lastResearchDurationMs:s?.lastResearchDurationMs??null,connectionState:s?.pc?.connectionState||null,channelState:s?.channel?.readyState||null,microphone:s?.stream?.getAudioTracks().map(track=>({state:track.readyState||'unknown',enabled:track.enabled,muted:track.muted===true}))||[]};}
+  function diagnostic(s){return {build:'voice-check-7',active:!!s,phase:s?.phase||'idle',speechDetected:s?.heardSpeech===true,providerEvents:{...(s?.providerEvents||{})},providerErrorCode:s?.providerErrorCode||null,inputTranscription:s?.inputTranscription||null,audioPackets:s?.audioPackets??null,inputProgress:s?.inputProgress||null,providerVad:s?.providerVad||null,lastResearchDurationMs:s?.lastResearchDurationMs??null,connectionState:s?.pc?.connectionState||null,channelState:s?.channel?.readyState||null,microphone:s?.stream?.getAudioTracks().map(track=>({state:track.readyState||'unknown',enabled:track.enabled,muted:track.muted===true}))||[]};}
   function close(message=defaultCloseMessage){
    const s=session;if(s)lastDiagnostic={...diagnostic(s),active:false,closedAt:new Date().toISOString(),reason:message};session=null;++serial;syncPresentation();
    if(s){s.closed=true;s.speech?.cancel();s.coordinator?.detach();s.controller.abort();clearTimeout(s.timer);clearTimeout(s.startup);clearTimeout(s.linkTimer);clearInterval(s.check);clearInterval(s.inputCheck);s.stream?.getTracks().forEach(track=>track.stop());s.channel?.close();s.pc?.close();if(s.audio.srcObject){s.audio.pause();s.audio.srcObject=null;}s.releaseAudioSession?.();ui.detachVoice?.(s.adapter);}
@@ -221,6 +221,11 @@
    if(s.coordinator.toolOutput({type:'conversation.item.create',item:{type:'function_call_output',call_id:item.call_id,output:JSON.stringify(output)}})){context(s);s.coordinator.continueResponse();}
   }
   function remember(s){if(!practiceVisit&&current(s)&&s.playbackFinished&&!s.replyCancelled&&s.userText&&s.replyText){const user=s.userText,reply=s.replyText;s.userText='';s.replyText='';void ui.rememberVoice(s.scope,user,reply);}}
+  function spokenWords(text){
+   const words=text.replace(/\[[^\]]*\]|\([^)]*\)/g,'').trim();
+   const noise=/^(?:ahem|cough(?:ing)?|(?:clears? throat|throat clearing)|sniff(?:ing)?|sneez(?:e|ing)|nose blowing|background noise)[.! ,]*$/i;
+   return /\p{L}/u.test(words)&&!noise.test(words)?words:'';
+  }
   async function event(s,e){
    if(!current(s))return;
    // Only fixed event counters, never provider payloads, audio or transcripts.
@@ -237,21 +242,44 @@
      const key=JSON.stringify(['james:visit-offer',s.scope.accountId,upcoming.calendarId,upcoming.id,upcoming.start]);
      if(!s.initialPrompt&&!root.sessionStorage.getItem(key)){root.sessionStorage.setItem(key,'offered');offerVisit=true;}
     }
-    if(practiceVisit)void s.coordinator.submitTyped('Offer to brief me on my upcoming fictional customer visit. Call read_customer_visit first.');
+    function welcome(prompt){
+     s.optionalWelcome=true;
+     void s.coordinator.submitTyped(prompt);
+    }
+    if(practiceVisit)welcome('Offer to brief me on my upcoming fictional customer visit. Call read_customer_visit first.');
     else if(s.initialPrompt)void s.coordinator.submitTyped(s.initialPrompt);
-    else if(offerVisit)void s.coordinator.submitTyped('Check read_customer_visit. If the site is verified, offer a short customer briefing. Otherwise offer the ordinary Daily Briefing.');
-    else if(ui.context().page==='briefing'&&claimDailyWelcome(s))void s.coordinator.submitTyped('Give one short natural time-appropriate welcome and offer the Daily Briefing whenever Michael is ready. Vary the phrasing naturally. This is an invitation only: do not read or summarize his day, appointments or briefing until he asks.');
+    else if(offerVisit)welcome('Check read_customer_visit. If the site is verified, offer a short customer briefing. Otherwise offer the ordinary Daily Briefing.');
+    else if(ui.context().page==='briefing'&&claimDailyWelcome(s))welcome('Give one short natural time-appropriate welcome and offer the Daily Briefing whenever Michael is ready. Vary the phrasing naturally. This is an invitation only: do not read or summarize his day, appointments or briefing until he asks.');
+   }
+   if(e.type==='error'){
+    const code=e.error?.code;
+    if(typeof code==='string'&&/^[a-z0-9_]{1,64}$/i.test(code))s.providerErrorCode=code;
+    // An optional welcome can fail independently of a healthy audio channel.
+    if(s.optionalWelcome && !s.heardSpeech && s.channel?.readyState==='open' &&
+       (e.error?.type==='invalid_request_error'||code==='conversation_already_has_active_response')){
+     s.optionalWelcome=false;
+     stopReply();
+     return;
+    }
    }
    if(e.type==='error')s.failureMessage=failureMessage(e.error?.code)||'Voice session failed. Your conversation is retained; tap James to retry.';
-   // During playback, wait for evidence of words before discarding the reply.
-   // Outside playback, keep the ordinary low-latency audio path.
-   if(e.type==='input_audio_buffer.speech_started' && e.item_id && (s.playing || s.responding)){
+   // Correlate detected audio with its transcript before requesting a reply.
+   if(e.type==='input_audio_buffer.speech_started' && e.item_id){
+    s.optionalWelcome=false;
     s.overlaps.set(e.item_id,{committed:false,transcribed:false,words:''});
     if(s.overlaps.size>8)s.overlaps.delete(s.overlaps.keys().next().value);
     return;
    }
    const overlap=s.overlaps.get(e.item_id);
    if(overlap){
+    if(e.type==='conversation.item.input_audio_transcription.delta'){
+     overlap.partial=(overlap.partial||'')+(e.delta||'');
+     if((s.playing||s.responding)&&!overlap.yielded&&/\b(?:wait|hey|stop|hold|let|what|how|why|when|can|could|tell|actually|sorry|james)\b/i.test(spokenWords(overlap.partial))){
+      overlap.yielded=true;
+      stopReply();
+     }
+     return;
+    }
     if(e.type==='input_audio_buffer.speech_stopped')return;
     if(e.type==='input_audio_buffer.committed')overlap.committed=true;
     if(e.type==='conversation.item.input_audio_transcription.completed' || e.type==='conversation.item.input_audio_transcription.failed'){
@@ -260,12 +288,17 @@
     }
     if(!overlap.committed || !overlap.transcribed)return;
     s.overlaps.delete(e.item_id);
-    const words=overlap.words.replace(/\[[^\]]*\]|\([^)]*\)/g,'').trim();
-    if(!/\p{L}/u.test(words) || /^(?:ahem|cough(?:ing)?|throat clearing|background noise)[.! ]*$/i.test(words)){
+    const words=spokenWords(overlap.words);
+    if(!words){
      send(s,{type:'conversation.item.delete',item_id:e.item_id});
      return;
     }
     await event(s,{type:'input_audio_buffer.speech_started'});
+    if(/^(?:(?:hey|james)[, ]+)*(?:wait|hold on|let me finish|(?:you are|you're|you’re) (?:talking over me|overtalking me))[.! ,]*$/i.test(words)){
+     s.coordinator.receive({type:'input_audio_buffer.speech_stopped'});
+     stopReply();
+     return;
+    }
     await event(s,{type:'input_audio_buffer.speech_stopped'});
     await event(s,{type:'input_audio_buffer.committed',item_id:e.item_id});
     e={type:'conversation.item.input_audio_transcription.completed',item_id:e.item_id,transcript:overlap.words};
@@ -280,7 +313,7 @@
    if(e.type==='conversation.item.input_audio_transcription.completed'&&typeof s.inputItemId==='string'&&e.item_id===s.inputItemId){s.inputTranscription={state:'ready'};s.userText=e.transcript||'';transcript.textContent=s.userText;root.dispatchEvent?.(new CustomEvent('james:voice-transcript',{detail:{question:s.userText,answer:s.replyText}}));touch(s);remember(s);}
    // A tool continuation can reuse an already-playing WebRTC audio buffer.
    // Do not mute it while waiting for another started event that may never fire.
-   if(e.type==='response.created'){s.responding=true;s.replyCancelled=false;s.audio.muted=!!s.speech;if(s.speech)s.playbackFinished=false;}
+   if(e.type==='response.created'){s.optionalWelcome=false;s.responding=true;s.replyCancelled=false;s.audio.muted=!!s.speech;if(s.speech)s.playbackFinished=false;}
    if(e.type==='output_audio_buffer.started'){if(!s.replyCancelled){s.playing=true;s.audio.muted=false;state('speaking','James is speaking — you can interrupt.');}}
    if(e.type==='response.output_audio_transcript.delta'||(s.speech&&e.type==='response.output_text.delta')){s.replyText+=(e.delta||'');transcript.textContent=s.replyText;root.dispatchEvent?.(new CustomEvent('james:voice-transcript',{detail:{question:s.userText,answer:s.replyText}}));}
    if(e.type==='response.done'){
