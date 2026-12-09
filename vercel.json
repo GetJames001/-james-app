@@ -1,4 +1,5 @@
 {
+  "git": {"deploymentEnabled": {"qa/core-conversation-review-20261208": false}},
   "functions": {
     "api/gateway.js": {
       "includeFiles": "{*.html,*.js,*.mjs,*.css,*.png,assets/**/*.png,assets/meteocons/*/*.svg,assets/orb/*.svg,assets/scenes/*.mp4,assets/scenes/*.jpg,assets/lifestyle/*,workbench/**/*.js,workbench/**/*.mjs,workbench/**/*.css,workbench/**/*.svg}",
