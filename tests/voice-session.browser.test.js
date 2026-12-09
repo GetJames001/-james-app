@@ -29,6 +29,15 @@ test('voice stays across page changes, rejects stale playback events, and closes
    emit({type:'conversation.item.input_audio_transcription.completed',item_id:'idle-noise',transcript:'[clears throat]'});
   });
   assert.equal(await page.evaluate(()=>framesSent.filter(e=>e.type==='response.create').length),0);
+  // A vocative or request for silence consumes the turn without generating an acknowledgment.
+  for(const [index,words] of ['James.','James, wait.','James, be quiet right now.'].entries()){
+   await page.evaluate(({index,words})=>{
+    const item_id='quiet-'+index;
+    for(const type of ['speech_started','speech_stopped','committed'])emit({type:'input_audio_buffer.'+type,item_id});
+    emit({type:'conversation.item.input_audio_transcription.completed',item_id,transcript:words});
+   },{index,words});
+   assert.equal(await page.evaluate(()=>framesSent.filter(e=>e.type==='response.create').length),0,words);
+  }
   assert.match(await page.locator('#jamesOrb').evaluate(el=>getComputedStyle(el).filter),/drop-shadow/);
   await page.getByRole('button',{name:'Mute microphone',exact:true}).click();assert.equal(await page.evaluate(()=>window.state),'muted');assert.equal(await page.locator('#jamesOrb').getAttribute('data-microphone'),'muted');
   await page.getByRole('button',{name:'Unmute microphone',exact:true}).click();assert.equal(await page.evaluate(()=>window.state),'listening');

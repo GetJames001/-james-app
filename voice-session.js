@@ -246,8 +246,8 @@
      s.optionalWelcome=true;
      void s.coordinator.submitTyped(prompt);
     }
-    if(practiceVisit)welcome('Offer to brief me on my upcoming fictional customer visit. Call read_customer_visit first.');
-    else if(s.initialPrompt)void s.coordinator.submitTyped(s.initialPrompt);
+    if(s.initialPrompt)void s.coordinator.submitTyped(s.initialPrompt);
+    else if(practiceVisit)return; // Opening the rehearsal microphone gives Michael the first turn.
     else if(offerVisit)welcome('Check read_customer_visit. If the site is verified, offer a short customer briefing. Otherwise offer the ordinary Daily Briefing.');
     else if(ui.context().page==='briefing'&&claimDailyWelcome(s))welcome('Give one short natural time-appropriate welcome and offer the Daily Briefing whenever Michael is ready. Vary the phrasing naturally. This is an invitation only: do not read or summarize his day, appointments or briefing until he asks.');
    }
@@ -294,7 +294,10 @@
      return;
     }
     await event(s,{type:'input_audio_buffer.speech_started'});
-    if(/^(?:(?:hey|james)[, ]+)*(?:wait|hold on|let me finish|(?:you are|you're|you’re) (?:talking over me|overtalking me))[.! ,]*$/i.test(words)){
+    const cue=words.toLowerCase().replace(/[^a-z0-9'’]+/g,' ').trim()
+     .replace(/^(?:hey )?james(?: |$)/,'').replace(/^(?:please )/,'').replace(/ please$/,'').trim();
+    const yieldOnly=!cue || /^(?:wait(?: a (?:second|minute|moment))?|hold on|stop(?: talking)?|be quiet(?: right now)?|quiet|let me (?:finish|speak|ask a question)|(?:you are|you're|you’re) (?:talking over me|overtalking me))$/.test(cue);
+    if(yieldOnly){
      s.coordinator.receive({type:'input_audio_buffer.speech_stopped'});
      stopReply();
      return;
@@ -410,5 +413,3 @@
  }
  root.JamesVoiceSession={acquireDuplexAudioSession,noteInputTranscriptionFailure,sampleInputMetadata,mount,createMorningOutfitOffer,createArcherPlayback};
 })(typeof window==='undefined'?globalThis:window);
-
-

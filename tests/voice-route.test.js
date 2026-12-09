@@ -31,7 +31,7 @@ test('QA uses semantic turn completion and adaptive replies in both voice modes'
   if(practice)request.body.practiceVisit=true;
   await handler(request,response);
   assert.equal(response.code,200);
-  assert.deepEqual(session.audio.input.turn_detection,{type:'semantic_vad',eagerness:'auto',interrupt_response:false,create_response:false});
+  assert.deepEqual(session.audio.input.turn_detection,{type:'semantic_vad',eagerness:'low',interrupt_response:false,create_response:false});
   assert.match(session.instructions,/adjust the length/);
   assert.match(session.instructions,/detailed explanation or customer briefing/);
  }
