@@ -130,7 +130,8 @@ test("API inventory explicitly classifies every deployed function within the Hob
     "api/google/callback.js",
     "api/microsoft/callback.js"
   ]);
-  const mixedFunctions = new Set(["api/gateway.js"]);
+  const mixedFunctions = new Set(["api/gateway.js","api/cookbook-ocr-assets.js"]);
+  assert.match(fs.readFileSync(path.join(root,"lib/routes/cookbook-ocr.js"),"utf8"), /if\(!requireAuth\(req,res\)\)return/);
   const expectedProtected = new Set([
     "api/council.js",
     "api/fast.js",
@@ -153,9 +154,9 @@ test("API inventory explicitly classifies every deployed function within the Hob
   assert.match(fs.readFileSync(path.join(root, "api/gateway.js"), "utf8"), /auth\/login/);
 });
 
-test("Vercel routes send every normalized path through the fail-closed gateway", () => {
+test("Vercel routes use the protected OCR handler and default gateway", () => {
   const config = JSON.parse(fs.readFileSync(path.join(root, "vercel.json"), "utf8"));
-  assert.deepEqual(config.routes, [{
+  assert.deepEqual(config.routes, [{src:"^/api/lifestyle/cookbook-ocr/([a-z.]+)$",dest:"/api/cookbook-ocr-assets?asset=$1"},{
     src: "^/(.*)$",
     dest: "/api/gateway?path=$1"
   }]);

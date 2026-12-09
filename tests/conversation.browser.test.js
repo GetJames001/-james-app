@@ -45,7 +45,7 @@ async function fixture(browser){
     return route.fulfill({status:failure?502:200,json:failure?{ok:false,error:'FAST_MODEL_UNAVAILABLE'}:{ok:true,answer:'Recovered fixture reply'}});
    }
    if(['/conversation-ui.js','/conversation-runtime.js'].includes(url.pathname))return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(__dirname,'..',url.pathname.slice(1)),'utf8')});
-   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:`<!doctype html><label>Question<textarea id="question"></textarea></label><div><button id="ask">Ask James</button></div><button id="project">Ask about project</button><div id="answer"></div><script src="/conversation-runtime.js"></script><script src="/conversation-ui.js"></script><script>window.testUI=JamesConversationUI.mount({input:document.querySelector('#question'),answer:document.querySelector('#answer'),askButton:document.querySelector('#ask')});document.querySelector('#ask').onclick=()=>testUI.ask();document.querySelector('#project').onclick=()=>testUI.askWorkbench('What next?',{title:'Synthetic bench',objective:'Use cobalt acorn',versions:[]});window.addEventListener('pagehide',()=>testUI.suspend());</script>`});
+   if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:`<!doctype html><label>Question<textarea id="question"></textarea></label><div><button id="ask">Ask James</button></div><button id="project">Ask about project</button><div id="answer"></div><script src="/conversation-runtime.js"></script><script src="/conversation-ui.js"></script><script>window.testUI=JamesConversationUI.mount({syncHistory:true,input:document.querySelector('#question'),answer:document.querySelector('#answer'),askButton:document.querySelector('#ask')});document.querySelector('#ask').onclick=()=>testUI.ask();document.querySelector('#project').onclick=()=>testUI.askWorkbench('What next?',{title:'Synthetic bench',objective:'Use cobalt acorn',versions:[]});window.addEventListener('pagehide',()=>testUI.suspend());</script>`});
    return route.fulfill({status:404,body:''});
   });
  }
@@ -104,4 +104,23 @@ test('voice playback history and periodic connection check can overlap without d
   assert.equal(h.calls(),0,'no provider call is needed to verify this race');
   await context.close();
  }finally{await browser.close();}
+});
+
+test('two independent browser sessions resume a confirmed customer exchange',async()=>{
+ const browser=await chromium.launch();
+ try {
+  const h=await fixture(browser);h.recover();
+  async function device(){
+   const context=await browser.newContext();
+   await h.install(context);
+   await context.addCookies([{name:auth.SESSION_COOKIE,value:auth.createSessionToken(process.env.JAMES_AUTH_EMAIL),url:origin,secure:true,httpOnly:true,sameSite:'Strict'}]);
+   const page=await context.newPage();await page.goto(origin);return page;
+  }
+  const phone=await device();
+  assert.equal((await phone.evaluate(()=>testUI.ask({text:'North Creek requested a filter quote on Friday.'}))).status,'completed');
+  await phone.context().close();
+  const tablet=await device();
+  assert.equal((await tablet.evaluate(()=>testUI.ask({text:'What did the customer request?'}))).status,'completed');
+  assert.match(h.questions.at(-1),/North Creek requested a filter quote on Friday/);
+ } finally {await browser.close();}
 });

@@ -670,9 +670,9 @@ function page(id){
 window.jamesPageNow=pageNow;
 function openWardrobe(){
   // Keep the return page in this tab; Wardrobe is a separate app, not a popup.
-  pageNow('lifestyle');
+  pageNow('briefing');
   const destination = new URL('https://aaru-working-review.aglow-ox-8353.chatgpt.site/wardrobe');
-  destination.searchParams.set('returnTo', new URL('/#lifestyle', window.location.origin).href);
+  destination.searchParams.set('returnTo', new URL('/#briefing', window.location.origin).href);
   window.location.assign(destination.href);
 }
 function pageNow(id){
@@ -748,15 +748,20 @@ function renderJamesPerspective(date=new Date()){
   }
 }
 
+function handleReturnPage(){
+  const returnPage = {'#briefing':'briefing','#lifestyle':'lifestyle'}[window.location.hash];
+  if (returnPage) {
+    pageNow(returnPage);
+    history.replaceState(history.state, '', window.location.pathname + window.location.search);
+  }
+}
+window.addEventListener('hashchange',handleReturnPage);
 function intro(){
+  handleReturnPage();
   JamesWelcome.start({ onResume: () => {
     let savedPage = 'briefing';
     try { savedPage = sessionStorage.getItem('jamesCurrentPage') || 'briefing'; } catch (_) {}
     if (savedPage === 'wardrobe') savedPage = 'lifestyle';
-    if (window.location.hash === '#lifestyle') {
-      savedPage = 'lifestyle';
-      history.replaceState(history.state, '', window.location.pathname + window.location.search);
-    }
     if (!document.getElementById(savedPage)?.classList.contains('page')) savedPage = 'briefing';
     page(savedPage);
   }});
@@ -1609,7 +1614,7 @@ if (personalMailDetailBack) {
     reminders:window.jamesReminders.read(),attention:'Not scanned for this briefing; do not infer no urgent messages.'
   });
   const getJamesContext=()=>({page:document.querySelector('.page.active')?.id||'briefing',localTime:new Date().toLocaleString(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,location:window.jamesLocation.snapshot(),weather:readJamesWeather(),calendar:readJamesCalendar(jamesLocalDay(new Date())),travel:{trips:window.jamesTripCalendar?.snapshot()||{status:'not_loaded'},route:readJamesRoute(),calendarCreate:'review_and_permission_required'},appointmentReview:window.jamesAppointments.read(),reminders:window.jamesReminders.read()});
-  window.jamesConversationUI=window.JamesConversationUI.mount({input:$('#jamesQuestion'),answer:$('#jamesAnswer'),askButton:$('#askJamesButton'),stopInput:()=>{window.jamesVoice?.close();window.speechSynthesis?.cancel();},getContext:getJamesContext,getLocation:()=>window.jamesLocation.point(),navigate:async door=>{const id=door==='calendar'?'appointments':door==='health'?'fitness':door;if(!document.getElementById(id)?.classList.contains('page'))return false;if(id==='workbench'||document.getElementById('workbench')?.classList.contains('active'))return await window.jamesWorkbenchNavigate?.(id);page(id);return true;},chooseEndpoint:question=>/\b(?:nearby|near me|street address|store location|restaurant|restaurants|caf[eé]|coffee shop)\b/i.test(question)?'/api/fast':!detectUtility(question)&&shouldUseCouncil(question)?'/api/council':'/api/fast'});
+  window.jamesConversationUI=window.JamesConversationUI.mount({syncHistory:true,input:$('#jamesQuestion'),answer:$('#jamesAnswer'),askButton:$('#askJamesButton'),stopInput:()=>{window.jamesVoice?.close();window.speechSynthesis?.cancel();},getContext:getJamesContext,getLocation:()=>window.jamesLocation.point(),navigate:async door=>{const id=door==='calendar'?'appointments':door==='health'?'fitness':door;if(!document.getElementById(id)?.classList.contains('page'))return false;if(id==='workbench'||document.getElementById('workbench')?.classList.contains('active'))return await window.jamesWorkbenchNavigate?.(id);page(id);return true;},chooseEndpoint:question=>/\b(?:nearby|near me|street address|store location|restaurant|restaurants|caf[eé]|coffee shop)\b/i.test(question)?'/api/fast':!detectUtility(question)&&shouldUseCouncil(question)?'/api/council':'/api/fast'});
   mailAttentionView=window.JamesMailAttention.mount($('#mailAttentionView'),{
     refresh:async()=>{},
     onCount:count=>setToDoCount('mail',count),

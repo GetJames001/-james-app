@@ -1,6 +1,6 @@
 (function(root){
  'use strict';
- function mount({input,answer,askButton,stopInput=()=>{},navigate=async()=>true,getContext=()=>({}),getLocation=()=>null,chooseEndpoint=()=>'/api/fast',fetcher=fetch,requestTimeoutMs=30000,historyStorage,loadRuntime=async()=>[root.JamesConversationRuntime,root.JamesConversationRuntime]}){
+ function mount({input,answer,askButton,stopInput=()=>{},navigate=async()=>true,getContext=()=>({}),getLocation=()=>null,chooseEndpoint=()=>'/api/fast',fetcher=fetch,requestTimeoutMs=30000,historyStorage,syncHistory=false,loadRuntime=async()=>[root.JamesConversationRuntime,root.JamesConversationRuntime]}){
   const doc=input.ownerDocument,endButton=doc.createElement('button'),status=doc.createElement('p');
   endButton.type='button';endButton.textContent='End conversation';status.setAttribute('role','status');status.textContent='Ready';
   askButton.parentNode.append(endButton);askButton.parentNode.after(status);
@@ -25,6 +25,28 @@
    }catch{forgetHistory();}
   }
   function persistHistory(scope){history=boundedHistory(history);try{historyStorage?.setItem(historyCacheKey,JSON.stringify({version:1,scope,history}))}catch{forgetHistory();}}
+
+  async function memoryRequest(scope, action, fields={}) {
+   const response=await requestJSON('/api/james/conversation',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,conversationId:scope.conversationId,generation:scope.generation,...fields})},5000);
+   if(!response.ok)throw Error('MEMORY_UNAVAILABLE');
+   return response.json();
+  }
+  async function refreshHistory(scope,ticket) {
+   if(!history.length)restoreHistory(scope);
+   if(!syncHistory)return;
+   try {
+    const {turns}=await memoryRequest(scope,'read_turns');
+    if(ticket!==revision || JSON.stringify(identity.current())!==JSON.stringify(scope))return;
+    if(Array.isArray(turns)&&turns.length) history=boundedHistory(turns.flatMap(t=>[{role:'User',text:t.question},{role:'James',text:t.answer}]));
+   }catch{} // Same-device context remains available while offline.
+  }
+  async function saveTurn(scope) {
+   persistHistory(scope);
+   if(!syncHistory || history.length<2)return true;
+   const [question,answer]=history.slice(-2).map(item=>item.text.slice(0,2000));
+   try{return (await memoryRequest(scope,'append_turn',{question,answer,operationId:crypto.randomUUID()})).status==='saved';}
+   catch{return false;}
+  }
 
   async function bounded(operation,ms=requestTimeoutMs){let timer;try{return await Promise.race([operation,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('REQUEST_TIMEOUT')),ms)})]);}finally{clearTimeout(timer)}}
   async function requestJSON(url,options,limit=requestTimeoutMs){
@@ -75,7 +97,7 @@
     request.onScope?.(scope);
     const key=JSON.stringify(scope);if(scopeKey&&scopeKey!==key)clear();scopeKey=key;
     status.textContent='Checking conversation…';const verified=await bridge.verifyIdentity();if(ticket!==revision)return;if(verified.status!=='ready'||JSON.stringify(identity.current())!==key){clear();throw Error('IDENTITY_UNAVAILABLE');}
-    if(!history.length)restoreHistory(scope);
+    await refreshHistory(scope,ticket);if(ticket!==revision)return;
     if(request.origin!=='voice')bridge.interruptReply();
     status.textContent='James is thinking…';const result=await bridge.submitTurn({origin:request.origin==='voice'?'voice':'typed',action:'ask',text});
     if(ticket!==revision||result.status==='superseded')return;
@@ -96,9 +118,9 @@
      const title=doc.createElement('h5'),list=doc.createElement('ul');title.textContent=label;
      for(const value of values){const item=doc.createElement('li');item.textContent=typeof value==='string'?value:String(value?.fact||value?.text||value?.title||'');list.append(item);}answer.append(title,list);
     }}
-    if(request.recordHistory!==false){history.push({role:'User',text:data.databaseWorkspace?'Customer Database request (business-scoped reference omitted)':external?(request.historyText||text):text},{role:'James',text:data.databaseWorkspace?'Database result requires a fresh read of its selected business workspace.':reply});persistHistory(scope);}
+    let synced=true;if(request.recordHistory!==false){history.push({role:'User',text:data.databaseWorkspace?'Customer Database request (business-scoped reference omitted)':external?(request.historyText||text):text},{role:'James',text:data.databaseWorkspace?'Database result requires a fresh read of its selected business workspace.':reply});synced=await saveTurn(scope);if(ticket!==revision)return;}
     if(request.origin!=='voice')root.dispatchEvent?.(new CustomEvent('james:typed-turn',{detail:{text,reply}}));
-    if(!external&&input.value.trim()===text)input.value='';status.textContent='Ready';return {status:'completed',answer:reply,...(data.databaseWorkspace?{restricted:true}:{})};
+    if(!external&&input.value.trim()===text)input.value='';status.textContent=synced?'Ready':'Reply saved on this device. Cross-device memory unconfirmed.';return {status:'completed',answer:reply,...(data.databaseWorkspace?{restricted:true}:{})};
    }catch(error){if(ticket===revision){if(identity&&!identity.current())clear();status.textContent=closure?'End is not confirmed. Try End conversation again.':error?.message==='MODEL_NOT_CONFIGURED'?"James's text model is not configured for this deployment. Your draft is still here.":error?.message==='MODEL_UNAVAILABLE'?"James's configured model is unavailable. Your draft is still here.":'James could not complete this request. Your draft is still here.';return {status:'failed',message:status.textContent};}}
   }
   async function end(expectedScope){
@@ -125,7 +147,7 @@
    if(ticket!==revision||ending)throw Error('Conversation changed');
    const key=JSON.stringify(scope);if(scopeKey&&scopeKey!==key)clear();scopeKey=key;
    const verified=await bridge.verifyIdentity();if(ticket!==revision||verified.status!=='ready')throw Error('Conversation unavailable');
-   if(!history.length)restoreHistory(scope);
+   await refreshHistory(scope,ticket);if(ticket!==revision)throw Error('Conversation changed');
    if(!bridge.attachVoice(adapter))throw Error('Voice is already active');
    return {scope,history:history.map(item=>({...item})),identityOwner:{current:()=>identity.current(),snapshotIdentity:()=>identity.snapshotIdentity()}};
   }
@@ -133,7 +155,7 @@
    if(!text||!reply||JSON.stringify(identity?.current())!==JSON.stringify(scope))return false;
    const ticket=revision,checked=await verifyVoiceIdentity(scope);
    if(ticket!==revision||checked.status!=='ready'||JSON.stringify(identity.current())!==JSON.stringify(scope))return false;
-   history.push({role:'User',text:String(text).slice(0,4000)},{role:'James',text:String(reply).slice(0,5000)});persistHistory(scope);return true;
+   history.push({role:'User',text:String(text).slice(0,4000)},{role:'James',text:String(reply).slice(0,5000)});return saveTurn(scope);
   }
   const voiceAPI={prepareVoice,rememberVoice,detachVoice:adapter=>bridge?.detachVoice(adapter),interruptVoiceReply(){++revision;bridge?.interruptReply();},async verifyVoice(scope){await runtime();const result=await verifyVoiceIdentity(scope);return result.status==='ready'&&JSON.stringify(identity.current())===JSON.stringify(scope);},context:()=>getContext()};
   askButton.onclick=()=>ask();endButton.onclick=()=>end();

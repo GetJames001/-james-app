@@ -37,5 +37,6 @@ test('explicit itinerary cover and guide do not parse canceled or return stops',
 test('travel presentation stays concise without exposing map addresses in city guide',()=>{
  const source=require('node:fs').readFileSync(require.resolve('../travel'),'utf8');
  assert.equal(source.includes("item.append(tag('p', 'Saved route waypoints"),false);
- assert.match(source,/const end=trip\?\.destinationCity\|\|trip\?\.title/);
+ assert.equal(require('../travel').travelDestination({title:'Private visit',destinationCity:'Eugene',stops:['101 Example Road']}).city,'Eugene');
+ assert.match(source,/const end=destination\?\.city/);
 });

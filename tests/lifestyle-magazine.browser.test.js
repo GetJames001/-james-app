@@ -161,7 +161,7 @@ test('cookbook imports board destinations and a second scan keeps a single recip
   await page.goto('https://test.invalid');
   await page.locator('nav [data-page=lifestyle]').click();await page.locator('#lifestyle [data-action-page=recipes]').click();
   await page.locator('#recipeBoardSync').click();
-  await page.getByText('1 full recipe added · 1 saved as recipe links',{exact:true}).waitFor();
+  await page.getByText('1 full recipe added 1 still pending.',{exact:true}).waitFor();
   await page.locator('#cookSavedPins summary').click();
   assert.equal(await page.locator('#cookSavedPins a').getAttribute('href'),pin.url);
   await page.locator('#cookbookCover').click();
@@ -177,7 +177,7 @@ test('cookbook imports board destinations and a second scan keeps a single recip
   }
   await page.locator('#cookClose').click();
   await page.locator('#recipeBoardSync').click();
-  await page.getByText('Book up to date',{exact:true}).waitFor();
+  await page.getByText('1 still pending.',{exact:true}).waitFor();
   assert.equal(postCount,4); // Two board scans; no publisher retry for a linkless Pin.
   assert.equal(stored.size,2);
   await page.locator('#cookbookCover').click();

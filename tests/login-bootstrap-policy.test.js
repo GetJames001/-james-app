@@ -34,7 +34,7 @@ test('login handoff preserves only the explicit external talk entry',()=>{
  const start=html.indexOf('        const launchHash =');
  const end=html.indexOf("        mark('protectedHtml');",start);
  assert.ok(start>=0&&end>start);
- for(const [hash,expected] of [['#talk-to-james','/#talk-to-james'],['#other','/'],['','/']]){
+ for(const [hash,expected] of [['#briefing','/#briefing'],['#talk-to-james','/#talk-to-james'],['#other','/'],['','/']]){
   const calls=[];
   vm.runInNewContext(html.slice(start,end),{location:{hash},history:{replaceState:(_state,_title,path)=>calls.push(path)}});
   assert.deepEqual(calls,[expected]);
@@ -46,8 +46,8 @@ test('fresh sign-in starts the on-device Cookbook reader without accepting unrec
   {src:'/api/lifestyle/cookbook-ocr/review.js?v=recipe-photo-review-20261206'},
   {src:'/api/lifestyle/cookbook-ocr/review.js?stale=1'},
   {src:'/api/lifestyle/cookbook-ocr/worker.js'},
-  {src:'magazine.js?v=book-photo-review-20261206'},
+  {src:'magazine.js?v=book-import-check-20261206'},
   {src:'magazine.js?v=wrong'},
-  {src:'https://evil.test/magazine.js?v=book-photo-review-20261206'}
- ]).map(x=>x.src),['/api/lifestyle/cookbook-ocr/review.js?v=recipe-photo-review-20261206','/magazine.js?v=book-photo-review-20261206']);
+  {src:'https://evil.test/magazine.js?v=book-import-check-20261206'}
+ ]).map(x=>x.src),['/api/lifestyle/cookbook-ocr/review.js?v=recipe-photo-review-20261206','/magazine.js?v=book-import-check-20261206']);
 });

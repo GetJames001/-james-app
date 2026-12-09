@@ -29,6 +29,11 @@ test('voice stays across page changes, rejects stale playback events, and closes
   await page.evaluate(()=>{window.dispatchEvent(new Event('james:page-changed'));window.emit({type:'input_audio_buffer.speech_started'});window.emit({type:'input_audio_buffer.speech_stopped'});window.emit({type:'input_audio_buffer.committed',item_id:'audio-1'});});
   await page.waitForFunction(()=>window.framesSent.some(e=>e.type==='response.create'));
   await page.evaluate(()=>{const request=window.framesSent.find(e=>e.type==='response.create');window.emit({type:'response.created',response:{id:'reply-1',metadata:request.response.metadata}});window.emit({type:'output_audio_buffer.started',response_id:'reply-1'});});
+  await page.evaluate(()=>{
+   ['speech_started','speech_stopped','committed'].forEach(type=>emit({type:'input_audio_buffer.'+type,item_id:'noise'}));
+   emit({type:'conversation.item.input_audio_transcription.completed',item_id:'noise',transcript:'[cough]'});
+  });
+  assert.equal(await page.evaluate(()=>framesSent.some(e=>e.type==='conversation.item.delete'&&e.item_id==='noise')),true);
   assert.equal(await page.evaluate(()=>window.state),'speaking');
   assert.equal(await page.locator('#jamesOrb').evaluate(el=>getComputedStyle(el).animationName),'jamesConciergeSpeaking');
   await page.emulateMedia({reducedMotion:'reduce'});assert.equal(await page.locator('#jamesOrb').evaluate(el=>getComputedStyle(el).animationName),'none');await page.emulateMedia({reducedMotion:'no-preference'});
@@ -56,6 +61,34 @@ test('voice stays across page changes, rejects stale playback events, and closes
   assert.equal(await page.evaluate(()=>JSON.parse(window.framesSent.find(e=>e.item?.call_id==='saved-trip-read').item.output).trips[0].title),'Las Vegas to Eugene');
   assert.deepEqual(await page.evaluate(()=>window.forecasts),[{location:'Bend, Oregon',country:'US',date:'2026-11-23'}]);
   assert.equal(await page.evaluate(()=>JSON.parse(window.framesSent.find(e=>e.item?.call_id==='bad-forecast').item.output).status),'unavailable');
+  // Elapsed time is simulated. The peer, microphone and provider are fixtures.
+  await page.evaluate(()=>{
+   const req=framesSent.filter(e=>e.type==='response.create').at(-1);
+   emit({type:'response.created',response:{id:'last-tool-reply',metadata:req.response.metadata}});
+   emit({type:'response.done',response:{id:'last-tool-reply',status:'completed',output:[]}});
+  });
+  const questions=['North Creek wants a Friday quote.','Actually, pause. What is next on my calendar?','Back to North Creek.','Which day did I promise?'];
+  for(const [i,question] of questions.entries()){
+   await page.clock.fastForward(4*60*1000);
+   assert.equal(await page.evaluate(()=>window.controller.active()),true);
+   const before=await page.evaluate(()=>framesSent.filter(e=>e.type==='response.create').length);
+   await page.evaluate(({i,question})=>{
+    const item_id='drive-'+i;
+    for(const type of ['speech_started','speech_stopped','committed'])emit({type:'input_audio_buffer.'+type,item_id});
+    emit({type:'conversation.item.input_audio_transcription.completed',item_id,transcript:question});
+   },{i,question});
+   await page.waitForFunction(n=>framesSent.filter(e=>e.type==='response.create').length===n+1,before);
+   await page.evaluate(i=>{
+    const request=framesSent.filter(e=>e.type==='response.create').at(-1);
+    const id='drive-reply-'+i;
+    emit({type:'response.created',response:{id,metadata:request.response.metadata}});
+    emit({type:'output_audio_buffer.started',response_id:id});
+    emit({type:'response.output_audio_transcript.delta',response_id:id,delta:'Fixture response '+i});
+    emit({type:'response.done',response:{id,status:'completed',output:[]}});
+    if(i!==0)emit({type:'output_audio_buffer.stopped',response_id:id});
+   },i);
+  }
+  assert.equal(await page.evaluate(()=>peers),1);
   await page.evaluate(()=>window.dispatchEvent(new Event('james-conversation-ended')));assert.equal(await page.evaluate(()=>window.controller.active()),false);assert.equal(await page.evaluate(()=>window.trackStops),1);
   await page.evaluate(()=>window.emit({type:'output_audio_buffer.started',response_id:'reply-1'}));assert.equal(await page.evaluate(()=>window.state),'idle');
   await page.locator('#voice').click();await page.waitForFunction(()=>window.peers===2);
