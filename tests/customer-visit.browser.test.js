@@ -7,7 +7,7 @@ const {chromium}=require('playwright');
 const {createHandler}=require('../lib/routes/customer-activity');
 const env={VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:'qa/core-conversation-review-20261208',VERCEL_URL:'james-isolated-qa-1bd8f93-test-james-cb7a.vercel.app'};
 
-test('voice rehearsal offers a briefing, keeps the site across a debrief, and cannot execute live actions',{timeout:30000},async()=>{
+test('voice rehearsal waits for a spoken briefing request, keeps the site across a debrief, and cannot execute live actions',{timeout:30000},async()=>{
  const browser=await chromium.launch();
  try{
   const page=await browser.newPage();
@@ -43,12 +43,18 @@ test('voice rehearsal offers a briefing, keeps the site across a debrief, and ca
    const track={enabled:true,stop(){}};
    window.controller=JamesVoiceSession.mount({practiceVisit:true,orb:document.querySelector('#orb'),button:document.querySelector('#talk'),setState(){},Peer,
     media:{getUserMedia:async()=>({getTracks:()=>[track],getAudioTracks:()=>[track]})},
-    ui:{prepareVoice:async()=>({scope,identityOwner:owner,history:[{role:'User',text:'private-sentinel'}]}),verifyVoice:async()=>true,detachVoice(){},context(){throw Error('practice must never read personal app context');}}
+    ui:{prepareVoice:async()=>({scope,identityOwner:owner,history:[{role:'User',text:'private-sentinel'}]}),verifyVoice:async()=>true,detachVoice(){},interruptVoiceReply(){},context(){throw Error('practice must never read personal app context');}}
    });
    window.emit=data=>window.channel.onmessage({data:JSON.stringify(data)});
   });
   await page.click('#talk');await page.waitForFunction(()=>window.connected);
   await page.evaluate(()=>window.emit({type:'session.created'}));
+  assert.equal(await page.evaluate(()=>sentFrames.filter(e=>e.type==='response.create').length),0);
+  await page.evaluate(()=>{
+   const item_id='spoken-request';
+   for(const type of ['speech_started','speech_stopped','committed'])emit({type:'input_audio_buffer.'+type,item_id});
+   emit({type:'conversation.item.input_audio_transcription.completed',item_id,transcript:'What should I know about my next visit?'});
+  });
   let count=0;
   async function call(name,args){
    const index=++count;
