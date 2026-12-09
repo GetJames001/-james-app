@@ -292,9 +292,9 @@ test('QA rehearsal yields the floor during active playback and accepts a fresh t
    await page.waitForFunction(()=>framesSent.some(e=>e.type==='response.create' && !e.response?.metadata?.floor_item));
   });
   await play('briefing');
-  await start('change');await partial('change','Actually');
-  await t.test('recognized interruption mutes active audio and cancels the response',async()=>{
-   assert.equal(await page.evaluate(()=>voiceAudio.muted && framesSent.some(e=>e.type==='response.cancel'&&e.response_id==='briefing')),true);
+  await start('change');await partial('change','Actually James');
+  await t.test('speech lowers active audio while its meaning is uncertain',async()=>{
+   assert.equal(await page.evaluate(()=>voiceAudio.volume<1 && !framesSent.some(e=>e.type==='response.cancel'&&e.response_id==='briefing')),true);
   });
   await finish('change','James, be quiet.','HOLD');
   await t.test('silence survives late playback and completion',async()=>{
@@ -310,7 +310,7 @@ test('QA rehearsal yields the floor during active playback and accepts a fresh t
   });
   await play('second');await start('correction');await partial('correction','The appointment moved');
   await t.test('ordinary correction yields before the speaker finishes',async()=>{
-   assert.equal(await page.evaluate(()=>voiceAudio.muted),true);
+   assert.equal(await page.evaluate(()=>voiceAudio.volume<1),true);
   });
   await finish('correction','The appointment moved to Friday.','ANSWER');
   await page.waitForFunction(()=>framesSent.filter(e=>e.type==='response.create' && !e.response?.metadata?.floor_item).length===3);

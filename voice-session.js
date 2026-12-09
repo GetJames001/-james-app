@@ -118,11 +118,11 @@
   function state(value,message){root.dispatchEvent?.(new CustomEvent('james:voice-state',{detail:{phase:value,active:!!session,message:value==='idle'&&message!==defaultCloseMessage?message:''}}));if(value==='listening'&&session?.stream?.getAudioTracks().every(track=>!track.enabled)){value='muted';message='Microphone muted';}setState(value);if(session){session.phase=value;connectionReport.textContent=JSON.stringify(diagnostic(session),null,2);}if(message)status.textContent=message;orb.dataset.voiceState=value;orb.dataset.microphone=session?.stream?(session.stream.getAudioTracks().some(track=>track.enabled)?'live':'muted'):'off';orb.title=({idle:'James voice is off',connecting:'Connecting to James',listening:'James is listening',thinking:'James is thinking',speaking:'James is speaking',muted:'James microphone is muted'})[value]||'James';orb.setAttribute('aria-pressed',String(!!session));orb.setAttribute('aria-label',session?'Close James voice':'Talk to James');if(button)button.textContent=session?'Close voice':'Talk to James';}
   const current=s=>session===s&&!s.closed;
   function send(s,event){if(current(s)&&s.channel?.readyState==='open')s.channel.send(JSON.stringify(event));}
-  function stopReply(){const s=session;if(!s)return;s.floorCheck=null;s.speech?.cancel();s.replyCancelled=true;s.playing=false;s.audio.muted=true;s.coordinator?.interrupt();ui.interruptVoiceReply();state('listening','Listening');}
+  function stopReply(){const s=session;if(!s)return;s.audio.volume=1;s.floorCheck=null;s.speech?.cancel();s.replyCancelled=true;s.playing=false;s.audio.muted=true;s.coordinator?.interrupt();ui.interruptVoiceReply();state('listening','Listening');}
   const defaultCloseMessage='Voice is off. Tap James to talk again. Your conversation is retained.';
   // Keep only transport metadata after cleanup so a failed device test remains diagnosable.
   // Never retain audio, transcripts, account IDs or device labels here.
-  function diagnostic(s){return {build:'voice-check-7',active:!!s,phase:s?.phase||'idle',speechDetected:s?.heardSpeech===true,providerEvents:{...(s?.providerEvents||{})},providerErrorCode:s?.providerErrorCode||null,inputTranscription:s?.inputTranscription||null,audioPackets:s?.audioPackets??null,inputProgress:s?.inputProgress||null,providerVad:s?.providerVad||null,lastResearchDurationMs:s?.lastResearchDurationMs??null,connectionState:s?.pc?.connectionState||null,channelState:s?.channel?.readyState||null,microphone:s?.stream?.getAudioTracks().map(track=>({state:track.readyState||'unknown',enabled:track.enabled,muted:track.muted===true}))||[]};}
+  function diagnostic(s){return {build:'voice-check-7',revision:s?.revision||null,rehearsal:practiceVisit,active:!!s,phase:s?.phase||'idle',speechDetected:s?.heardSpeech===true,providerEvents:{...(s?.providerEvents||{})},providerErrorCode:s?.providerErrorCode||null,inputTranscription:s?.inputTranscription||null,audioPackets:s?.audioPackets??null,inputProgress:s?.inputProgress||null,providerVad:s?.providerVad||null,lastResearchDurationMs:s?.lastResearchDurationMs??null,connectionState:s?.pc?.connectionState||null,channelState:s?.channel?.readyState||null,microphone:s?.stream?.getAudioTracks().map(track=>({state:track.readyState||'unknown',enabled:track.enabled,muted:track.muted===true}))||[]};}
   function close(message=defaultCloseMessage){
    const s=session;if(s)lastDiagnostic={...diagnostic(s),active:false,closedAt:new Date().toISOString(),reason:message};session=null;++serial;syncPresentation();
    if(s){s.closed=true;s.speech?.cancel();s.coordinator?.detach();s.controller.abort();clearTimeout(s.timer);clearTimeout(s.startup);clearTimeout(s.linkTimer);clearInterval(s.check);clearInterval(s.inputCheck);s.stream?.getTracks().forEach(track=>track.stop());s.channel?.close();s.pc?.close();if(s.audio.srcObject){s.audio.pause();s.audio.srcObject=null;}s.releaseAudioSession?.();ui.detachVoice?.(s.adapter);}
@@ -274,6 +274,11 @@
      const {words}=s.floorCheck;
      s.floorCheck=null;
      const decision=e.response.status==='completed' ? e.response.output?.[0]?.content?.[0]?.text?.trim() : '';
+     s.audio.volume=1;
+     if(decision==='ANSWER' || decision==='HOLD'){
+      await event(s,{type:'input_audio_buffer.speech_started'});
+      s.coordinator.receive({type:'input_audio_buffer.speech_stopped'});
+     }
      if(decision==='ANSWER'){
       s.heldItems=[];
       await submitSpoken(s,floorItem,words);
@@ -287,7 +292,7 @@
    }
    if(e.type==='error' && e.error?.event_id?.startsWith('floor-')){
     if(e.error.event_id==='floor-'+s.floorCheck?.itemId){
-     s.floorCheck=null;state('listening','Listening. James could not confirm the end of that turn.');
+     s.floorCheck=null;s.audio.volume=1;state('listening','Listening. James could not confirm the end of that turn.');
     }
     return;
    }
@@ -318,7 +323,12 @@
      const lexical=spokenWords(overlap.partial.replace(/\[[^\]]*$|\([^)]*$/g,''));
      if((s.playing||s.responding)&&!overlap.yielded&&lexical){
       overlap.yielded=true;
-      stopReply();
+      // Leave the audio stream running until the actual input audio is classified.
+      // Multiple spoken words lower playback promptly without destroying a reply.
+      if(practiceVisit || s.providerVad==='semantic_vad'){
+       if(lexical.trim().split(/\s+/).length>=2)s.audio.volume=0.2;
+       else overlap.yielded=false;
+      }else stopReply();
      }
      return;
     }
@@ -332,16 +342,16 @@
     s.overlaps.delete(e.item_id);
     const words=spokenWords(overlap.words);
     if(!words){
+     if(s.latestSpeech===e.item_id)s.audio.volume=1;
      send(s,{type:'conversation.item.delete',item_id:e.item_id});
      return;
     }
     if(s.latestSpeech!==e.item_id)return;
-    await event(s,{type:'input_audio_buffer.speech_started'});
     if(practiceVisit || s.providerVad==='semantic_vad'){
-     s.coordinator.receive({type:'input_audio_buffer.speech_stopped'});
      checkFloor(s,e.item_id,words);
      return;
     }
+    await event(s,{type:'input_audio_buffer.speech_started'});
     const cue=words.toLowerCase().replace(/[^a-z0-9'’]+/g,' ').trim()
      .replace(/^(?:hey )?james(?: |$)/,'').replace(/^(?:please )/,'').replace(/ please$/,'').trim();
     const yieldOnly=!cue || /^(?:wait(?: a (?:second|minute|moment))?|hold on|stop(?: talking)?|be quiet(?: right now)?|quiet|let me (?:finish|speak|ask a question)|(?:you are|you're|you’re) (?:talking over me|overtalking me))$/.test(cue);
@@ -432,7 +442,7 @@
     const response=await fetcher('/api/james/voice',{method:'POST',credentials:'same-origin',cache:'no-store',signal:s.controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({sdp:offer.sdp,scope:s.scope,voice:s.voice,...(practiceVisit?{practiceVisit:true}:{})})});
     if(!current(s))return;
     if(!response.ok){const data=await response.json();throw Error(data.error||'VOICE_SESSION_FAILED');}
-    const sdp=await response.text();if(!current(s))return;await s.pc.setRemoteDescription({type:'answer',sdp});
+    s.revision=response.headers?.get?.('X-James-QA-Revision')||null;const sdp=await response.text();if(!current(s))return;await s.pc.setRemoteDescription({type:'answer',sdp});
     touch(s);s.check=setInterval(async()=>{try{if(!await ui.verifyVoice(s.scope)&&current(s))close('Conversation changed. Tap James to reconnect.');}catch{if(current(s))close('Sign-in could not be verified. Tap James to retry.');}},30000);
    }catch(error){if(!current(s))return;const message=failureMessage(error.message)||(error.name==='NotAllowedError'?'Allow microphone access to talk to James.':error.name==='NotFoundError'?'No microphone is available in this browser. Connect a microphone or test James on your iPad or phone.':error.name==='NotReadableError'?'The microphone could not start. Close other apps using it, then tap James to retry.':error.message==='VOICE_PROVIDER_ACCESS'?'The existing OpenAI project denied voice access. Its API permissions or Realtime model access need review.':error.message==='VOICE_KEY_NOT_CONFIGURED'?'This deployment has no configured OpenAI connection.':error.message==='CONVERSATION_CHANGED'?'The conversation changed. Tap James to reconnect.':'James voice could not connect. Your conversation is retained; tap James to retry.');close(message);}
   }

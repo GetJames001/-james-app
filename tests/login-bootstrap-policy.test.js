@@ -36,7 +36,7 @@ test('login handoff preserves only the explicit external talk entry',()=>{
  assert.ok(start>=0&&end>start);
  for(const [hash,expected] of [['#briefing','/#briefing'],['#talk-to-james','/#talk-to-james'],['#other','/'],['','/']]){
   const calls=[];
-  vm.runInNewContext(html.slice(start,end),{location:{hash},history:{replaceState:(_state,_title,path)=>calls.push(path)}});
+  vm.runInNewContext(html.slice(start,end),{URLSearchParams,location:{hash},history:{replaceState:(_state,_title,path)=>calls.push(path)}});
   assert.deepEqual(calls,[expected]);
  }
 });
