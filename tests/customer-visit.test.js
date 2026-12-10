@@ -35,10 +35,10 @@ test('standard QA briefing reads only the current owner and never calls commit',
  assert.equal(res.value.visit.appointmentId,appointment.id);
  assert.equal(res.value.visit.customerId,'practice-west');
 });
-test('practice negotiation exposes only briefing and draft tools; rejects other deployments before touching a provider',async()=>{
+test('practice negotiation exposes only briefing, draft and silent-yield tools; rejects other deployments before touching a provider',async()=>{
  let calls=0;
  const options={store:{execute:async()=>({...scope,status:'ready'})},identity:()=>scope.accountId,authorize:()=>true,fetchImpl:async(url,{body})=>{
-  calls++;const session=JSON.parse(body.get('session'));assert.deepEqual(session.tools.map(t=>t.name),['read_customer_visit','draft_visit_followup']);return {ok:true,text:async()=>'v=0 answer'};
+  calls++;const session=JSON.parse(body.get('session'));assert.deepEqual(session.tools.map(t=>t.name),['read_customer_visit','draft_visit_followup','wait_for_user']);return {ok:true,text:async()=>'v=0 answer'};
  }};
  const input=request({sdp:'v=0 fixture',scope,voice:'marin',practiceVisit:true});
  for(const [settings,code] of [[env,200],[{...env,VERCEL_ENV:'production'},404]]){

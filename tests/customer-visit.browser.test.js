@@ -55,8 +55,8 @@ test('voice rehearsal waits for a spoken briefing request, keeps the site across
    for(const type of ['speech_started','speech_stopped','committed'])emit({type:'input_audio_buffer.'+type,item_id});
    emit({type:'conversation.item.input_audio_transcription.completed',item_id,transcript:'What should I know about my next visit?'});
   });
-  await page.waitForFunction(()=>sentFrames.some(f=>f.response?.metadata?.floor_item==='spoken-request'));
-  await page.evaluate(()=>emit({type:'response.done',response:{metadata:{floor_item:'spoken-request'},status:'completed',output:[{type:'message',content:[{type:'output_text',text:'ANSWER'}]}]}}));
+  await page.waitForFunction(()=>sentFrames.some(f=>f.response?.metadata?.james_turn_id));
+  assert.equal(await page.evaluate(()=>sentFrames.some(f=>f.response?.metadata?.floor_item==='spoken-request')),false);
   let count=0;
   async function call(name,args){
    const index=++count;
