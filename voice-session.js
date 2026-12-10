@@ -118,7 +118,7 @@
   function state(value,message){root.dispatchEvent?.(new CustomEvent('james:voice-state',{detail:{phase:value,active:!!session,message:value==='idle'&&message!==defaultCloseMessage?message:''}}));if(value==='listening'&&session?.stream?.getAudioTracks().every(track=>!track.enabled)){value='muted';message='Microphone muted';}setState(value);if(session){session.phase=value;connectionReport.textContent=JSON.stringify(diagnostic(session),null,2);}if(message)status.textContent=message;orb.dataset.voiceState=value;orb.dataset.microphone=session?.stream?(session.stream.getAudioTracks().some(track=>track.enabled)?'live':'muted'):'off';orb.title=({idle:'James voice is off',connecting:'Connecting to James',listening:'James is listening',thinking:'James is thinking',speaking:'James is speaking',muted:'James microphone is muted'})[value]||'James';orb.setAttribute('aria-pressed',String(!!session));orb.setAttribute('aria-label',session?'Close James voice':'Talk to James');if(button)button.textContent=session?'Close voice':'Talk to James';}
   const current=s=>session===s&&!s.closed;
   function send(s,event){if(current(s)&&s.channel?.readyState==='open')s.channel.send(JSON.stringify(event));}
-  function stopReply(){const s=session;if(!s)return;if(practiceVisit){s.responding=false;s.briefingPlayback=null;}s.audio.volume=1;s.floorCheck=null;s.speech?.cancel();s.replyCancelled=true;s.playing=false;s.audio.muted=true;s.coordinator?.interrupt();ui.interruptVoiceReply();state('listening','Listening');}
+  function stopReply(){const s=session;if(!s)return;if(practiceVisit){s.pendingOrdinaryInput=null;s.responding=false;s.briefingPlayback=null;}s.audio.volume=1;s.floorCheck=null;s.speech?.cancel();s.replyCancelled=true;s.playing=false;s.audio.muted=true;s.coordinator?.interrupt();ui.interruptVoiceReply();state('listening','Listening');}
   const defaultCloseMessage='Voice is off. Tap James to talk again. Your conversation is retained.';
   // Keep only transport metadata after cleanup so a failed device test remains diagnosable.
   // Never retain audio, transcripts, account IDs or device labels here.
@@ -263,6 +263,12 @@
     max_output_tokens:256
    }});
   }
+  function yieldPendingOrdinaryReply(s,itemId,words){
+   if(words && s.latestSpeech===itemId && s.pendingOrdinaryInput && s.pendingOrdinaryInput!==itemId){
+    s.pendingOrdinaryInput=null;
+    stopReply();
+   }
+  }
   async function submitSpoken(s,id,words){
    await event(s,{type:'input_audio_buffer.speech_stopped'});
    await event(s,{type:'input_audio_buffer.committed',item_id:id});
@@ -370,6 +376,7 @@
     if(e.type==='conversation.item.input_audio_transcription.delta'){
      overlap.partial=(overlap.partial||'')+(e.delta||'');
      const lexical=spokenWords(overlap.partial.replace(/\[[^\]]*$|\([^)]*$/g,''));
+     yieldPendingOrdinaryReply(s,e.item_id,lexical);
      if((s.playing||s.responding)&&!overlap.yielded&&lexical){
       overlap.yielded=true;
       // Leave the audio stream running until the actual input audio is classified.
@@ -396,6 +403,7 @@
     const briefingInput=practiceVisit && s.briefingPlayback?.input===e.item_id && s.latestSpeech===e.item_id;
     const partialWords=briefingInput ? spokenWords((overlap.partial||'').replace(/\[[^\]]*$|\([^)]*$/g,'')) : '';
     const words=finalWords || partialWords;
+    yieldPendingOrdinaryReply(s,e.item_id,words);
     if(briefingInput && !overlap.asrFailed && !words){
      s.briefingPlayback.caption=overlap.words.trim().slice(0,256);
      s.audio.volume=1;
@@ -411,6 +419,7 @@
     if(s.latestSpeech!==e.item_id)return;
     if(practiceVisit || s.providerVad==='semantic_vad'){
      if(practiceVisit && !overlap.duringReply){
+      s.pendingOrdinaryInput=e.item_id;
       s.heldItems=[];
       await submitSpoken(s,e.item_id,words);
      }else checkFloor(s,e.item_id,words);
@@ -469,7 +478,7 @@
    if(e.type==='conversation.item.input_audio_transcription.completed'&&typeof s.inputItemId==='string'&&e.item_id===s.inputItemId){s.inputTranscription={state:'ready'};s.userText=e.transcript||'';transcript.textContent=s.userText;root.dispatchEvent?.(new CustomEvent('james:voice-transcript',{detail:{question:s.userText,answer:s.replyText}}));touch(s);remember(s);}
    // A tool continuation can reuse an already-playing WebRTC audio buffer.
    // Do not mute it while waiting for another started event that may never fire.
-   if(e.type==='response.created'){s.optionalWelcome=false;s.responding=true;s.replyCancelled=false;s.audio.muted=!!s.speech;if(s.speech)s.playbackFinished=false;}
+   if(e.type==='response.created'){s.pendingOrdinaryInput=null;s.optionalWelcome=false;s.responding=true;s.replyCancelled=false;s.audio.muted=!!s.speech;if(s.speech)s.playbackFinished=false;}
    if(e.type==='output_audio_buffer.started'){if(!s.replyCancelled){s.playing=true;s.audio.muted=false;state('speaking','James is speaking — you can interrupt.');}}
    if(e.type==='response.output_audio_transcript.delta'||(s.speech&&e.type==='response.output_text.delta')){s.replyText+=(e.delta||'');transcript.textContent=s.replyText;root.dispatchEvent?.(new CustomEvent('james:voice-transcript',{detail:{question:s.userText,answer:s.replyText}}));}
    if(e.type==='response.done'){
