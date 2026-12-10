@@ -288,7 +288,7 @@ test('QA rehearsal yields the floor during active playback and accepts a fresh t
    assert.equal(await requests(),0);
    await start('question'); await partial('question','Before the visit');
    await page.clock.fastForward(1500); assert.equal(await requests(),0);
-   await finish('question','Before the visit, what should I know?','ANSWER');
+   await finish('question','Before the visit, what should I know?');
    await page.waitForFunction(()=>framesSent.some(e=>e.type==='response.create' && !e.response?.metadata?.floor_item));
   });
   await play('briefing');
@@ -305,7 +305,7 @@ test('QA rehearsal yields the floor during active playback and accepts a fresh t
   });
   await t.test('same microphone accepts the next ordinary question',async()=>{
    assert.equal(await page.evaluate(()=>controller.active()&&peers===1&&trackStops===0),true);
-   await start('fresh');await finish('fresh','Which customer is next?','ANSWER');
+   await start('fresh');await finish('fresh','Which customer is next?');
    await page.waitForFunction(()=>framesSent.filter(e=>e.type==='response.create' && !e.response?.metadata?.floor_item).length===2);
   });
   await play('second');await start('correction');await partial('correction','The appointment moved');
@@ -320,20 +320,27 @@ test('QA rehearsal yields the floor during active playback and accepts a fresh t
   });
   await t.test('unfinished speech stays available; late decisions cannot restart it',async()=>{
    await start('fragment');await finish('fragment','There was another thing about the');
+   const fragment=await page.evaluate(()=>framesSent.filter(e=>e.response?.metadata?.james_turn_id).at(-1).response.metadata);
    await start('continuation');await partial('continuation','loading dock');
-   await decide('fragment','ANSWER');
-   assert.equal(await requests(),3);
-   await finish('continuation','loading dock, I am still figuring it out.','HOLD');
-   await start('next');await finish('next','Can you read the delivery window back?','ANSWER');
-   const items=await page.evaluate(()=>framesSent.find(f=>f.response?.metadata?.floor_item==='next').response.input);
-   assert.ok(items.some(item=>item.id==='continuation'));
-   await page.waitForFunction(()=>framesSent.filter(e=>e.response?.metadata?.james_turn_id).length===4);
+   await send({type:'response.created',response:{id:'late-fragment',metadata:fragment}});
+   await send({type:'output_audio_buffer.started',response_id:'late-fragment'});
+   assert.equal(await page.evaluate(()=>voiceAudio.muted),true);
+   await finish('continuation','loading dock, I am still figuring it out.');
+   assert.equal(await requests(),5);
+   const continuation=await page.evaluate(()=>framesSent.filter(e=>e.response?.metadata?.james_turn_id).at(-1).response.metadata);
+   await send({type:'response.created',response:{id:'silent-turn',metadata:continuation}});
+   await send({type:'response.done',response:{id:'silent-turn',status:'completed',output:[{type:'function_call',name:'wait_for_user',call_id:'silent-call',arguments:'{}'}]}});
+   assert.equal(await page.evaluate(()=>framesSent.some(e=>e.item?.call_id==='silent-call'&&JSON.parse(e.item.output).status==='waiting')),true);
+   assert.equal(await requests(),5);
+   await start('next');await finish('next','Can you read the delivery window back?');
+   assert.equal(await requests(),6);
+   assert.equal(await page.evaluate(()=>framesSent.some(e=>e.type==='conversation.item.delete'&&['fragment','continuation'].includes(e.item_id))),false);
   });
   await t.test('a split non-speech annotation neither interrupts nor requests a reply',async()=>{
    await play('fourth');await start('sound');await partial('sound','[throat');await partial('sound',' clear]');
    await finish('sound','[throat clear]');
    assert.equal(await page.evaluate(()=>voiceAudio.muted),false);
-   assert.equal(await requests(),4);
+   assert.equal(await requests(),6);
   });
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
 });
