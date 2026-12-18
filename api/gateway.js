@@ -49,6 +49,7 @@ const exactHandlers = new Map([
   ["api/microsoft/connect", microsoftConnect],
   ["api/microsoft/mail", microsoftMail],
   ["api/microsoft/compose", require("../lib/routes/outlook-compose.js")],
+  ["api/microsoft/crm-email-test", require("../lib/routes/crm-email-test.js")],
   ["api/microsoft/triage", microsoftTriage],
   ["api/travel/forecast", require("../lib/routes/trip-forecast.js")],
   ["api/tasks", tasks],
@@ -78,6 +79,20 @@ module.exports = async function handler(req, res) {
   if (route === null || route.includes("\0") || route.length > 2048) {
     return res.status(400).json({ ok: false, error: "INVALID_REQUEST" });
   }
+
+  // Dedicated branch has no ordinary mail, CRM, calendar, voice, or other live API surface.
+  // Leave the working and production builds unchanged. No change to owner authentication.
+  const controlledGate=require("../lib/routes/crm-email-preview-gate.js");
+  if(controlledGate.misconfigured())return res.status(404).json({ok:false,error:"NOT_FOUND"});
+  if(controlledGate.isolated()){
+    if(route===""||route==="index.html"){
+      if(!["GET","HEAD"].includes(req.method))return res.status(405).end();
+      res.setHeader("Location","/crm/email-test-live");return res.status(302).end();
+    }
+    if(route==="login"||route==="login.html")return require("../lib/routes/crm-email-preview-login.js")(req,res);
+    if(!controlledGate.allowed(route,loginPage))return res.status(404).json({ok:false,error:"NOT_FOUND"});
+  }
+  if(route==="crm/email-test-live")return require("../lib/routes/crm-email-live-page.js")(req,res);
 
   if(route==='review/alerts/worker.js'){
     if(!requireAuth(req,res))return;

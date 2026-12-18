@@ -10,12 +10,13 @@
   },
   "routes": [
     {
-      "src": "^/api/lifestyle/cookbook-ocr/([a-z.]+)$",
-      "dest": "/api/cookbook-ocr-assets?asset=$1"
-    },
-    {
       "src": "^/(.*)$",
       "dest": "/api/gateway?path=$1"
     }
-  ]
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "qa/crm-outlook-controlled-self-test-20261217": false
+    }
+  }
 }
