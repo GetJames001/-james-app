@@ -68,6 +68,11 @@ test('hosted route checks session, origin, and buffered durable response; actual
  assert.equal((await call('api/microsoft/crm-email-test',req('POST',{}))).status,404);
  const entry=await call('crm',req('GET'));assert.equal(entry.status,200);assert.match(entry.body,/New Contact or Drop-In/);
  const newVisit=await call('crm',req('POST',{cmd:'new'}));assert.equal(newVisit.status,303);
- const found=await call(newVisit.headers.Location.slice(1),req('GET'));assert.equal(found.status,200);assert.match(found.body,/Who did you meet/);
+ const visitRoute=newVisit.headers.Location.slice(1);
+ const found=await call(visitRoute,req('GET'));assert.equal(found.status,200);assert.match(found.body,/Who did you meet/);
+ const revision=found.body.match(/name="rev" value="([^"]+)"/)[1];
+ const saved=await call(visitRoute,req('POST',{cmd:'draft',rev:revision,text:contact}));assert.equal(saved.status,200);assert.equal(saved.headers['Content-Type'],'text/plain; charset=utf-8');assert.match(saved.body,/^[a-f0-9-]{36}$/);
+ const advanced=await call(visitRoute,req('POST',{cmd:'next',rev:saved.body,text:contact}));assert.equal(advanced.status,303);
+ assert.match((await call(visitRoute,req('GET'))).body,/What happened today/);
  assert.equal((await call('',req('GET'))).status,200);
 });
