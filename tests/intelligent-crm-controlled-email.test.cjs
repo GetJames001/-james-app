@@ -74,6 +74,9 @@ test('controlled route guard denies production, fixture, unauthenticated and wro
   assert.equal((await run(handler,{action:'verify'},{cookie:false})).status,401);
   assert.equal((await run(handler,{action:'verify'},{origin:'https://evil.invalid'})).status,403);
   assert.equal((await run(handler,{action:'send',digest:exact()})).status,403);
+  assert.equal((await run(handler,{action:'reconcile',digest:exact()})).status,403);
+  assert.equal((await run(handler,{action:'reconcile',digest:exact()},{cookie:false})).status,401);
+  assert.equal((await run(handler,{action:'reconcile',digest:exact()},{origin:'https://evil.invalid'})).status,403);
   assert.equal(s.calls.length,0);
   assert.equal((await run(handler,{action:'review'})).payload.state,'awaiting_approval');
   assert.equal(s.state.created,0);
