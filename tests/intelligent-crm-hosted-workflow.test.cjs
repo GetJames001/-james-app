@@ -74,5 +74,8 @@ test('hosted route checks session, origin, and buffered durable response; actual
  const saved=await call(visitRoute,req('POST',{cmd:'draft',rev:revision,text:contact}));assert.equal(saved.status,200);assert.equal(saved.headers['Content-Type'],'text/plain; charset=utf-8');assert.match(saved.body,/^[a-f0-9-]{36}$/);
  const advanced=await call(visitRoute,req('POST',{cmd:'next',rev:saved.body,text:contact}));assert.equal(advanced.status,303);
  assert.match((await call(visitRoute,req('GET'))).body,/What happened today/);
+ assert.equal((await call(visitRoute,req('POST',{cmd:'confirm-status',rev:saved.body},{origin:'https://evil.example.invalid'}))).status,403);
+ assert.equal((await call(visitRoute,req('POST',{cmd:'confirm-status',rev:saved.body}))).status,409);
+ assert.equal((await call(visitRoute,req('POST',{cmd:'confirm-status',rev:saved.body},{cookie:''}))).status,401);
  assert.equal((await call('',req('GET'))).status,200);
 });

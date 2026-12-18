@@ -126,3 +126,56 @@ test('lost draft creation or corrupt attachment remains unresolved and cannot cr
   assert.equal(f.provider.counts.sends,0);assert.equal(f.provider.counts.creates,count);
  }
 });
+test('automatic reconciliation checks only existing provider receipt, persists verified completion across restart',async()=>{
+ const f=fixture({uncertain:true}),id=await start(f);await arm(f,id);
+ const s=await authorize(f,id,await fields(f,id));assert.ok(!s.finished);
+ const initialCalls=f.provider.calls.length;
+ const pending=await f.run(async({store})=>step(store,await store.load(id),'confirm-status'));
+ assert.ok(!pending.finished);assert.equal(f.provider.counts.sends,1);
+ assert.ok(f.provider.calls.length>initialCalls);
+ assert.match(render({s:pending,rows:await f.run(({store})=>store.rows(pending)),nonce:'qa',done:()=>false}),/data-confirm-status=/);
+ f.provider.confirm();
+ const confirmed=await f.run(async({store})=>step(store,await store.load(id),'confirm-status'));
+ assert.equal(confirmed.finished,true);assert.equal(f.provider.counts.sends,1);assert.equal(f.provider.counts.creates,1);
+ assert.doesNotMatch(render({s:confirmed,rows:await f.run(({store})=>store.rows(confirmed)),nonce:'qa',done:()=>false}),/data-confirm-status=/);
+ await f.run(async({store})=>assert.ok((await store.rows(await store.load(id))).every(r=>r.state==='verified')));
+});
+test('automatic status check with no existing eligible provider operation never dispatches',async()=>{
+ const f=fixture({lostPrepare:true}),id=await start(f);await arm(f,id);
+ const s=await authorize(f,id,await fields(f,id));assert.ok(!s.finished);
+ const [[k,raw]]=f.ledger.entries(),record=JSON.parse(raw),before=f.provider.calls.length;
+ for(const state of ['prepare_pending','preparing','prepared',null]){
+  if(state)f.ledger.set(k,JSON.stringify({...record,state}));else f.ledger.delete(k);
+  const after=await f.run(async({store})=>step(store,await store.load(id),'confirm-status'));
+  assert.ok(!after.finished);assert.equal(f.provider.calls.length,before);assert.equal(f.provider.counts.sends,0);
+ }
+});
+test('automatic status check cannot authorize a draft or a Wait email',async()=>{
+ const f=fixture(),id=await start(f);await arm(f,id);
+ await assert.rejects(f.run(async({store})=>step(store,await store.load(id),'confirm-status')),/STALE/);
+ assert.equal(f.provider.calls.length,0);
+ await authorize(f,id,await fields(f,id,true),true);
+ const d=await f.run(({store})=>store.pending.find(id));assert.equal(d.status,'draft');
+ await f.run(({store})=>store.pending.update(id,new URLSearchParams({cmd:'reconcile',rev:d.rev})));
+ assert.equal(f.provider.calls.length,0);
+});
+test('deferred pending mail status-only readback never resends',async()=>{
+ const f=fixture({uncertain:true}),id=await start(f);
+ await authorize(f,id,await fields(f,id,true),true);await arm(f,id,true);
+ const d=await f.run(async({store})=>{const d=store.pending.find(id);return store.pending.update(id,new URLSearchParams({cmd:'send',rev:d.rev,digest:store.pending.digest(d)}));});
+ assert.ok(['authorized','uncertain'].includes(d.status));assert.equal(f.provider.counts.sends,1);
+ assert.match(require('../lib/intelligent-crm/pending-email-view.cjs').render(d,'x','qa'),/data-confirm-status=/);
+ f.provider.confirm();
+ const confirmed=await f.run(({store})=>{const d=store.pending.find(id);return store.pending.update(id,new URLSearchParams({cmd:'reconcile',rev:d.rev}));});
+ assert.equal(confirmed.status,'sent');assert.equal(f.provider.counts.sends,1);assert.equal(f.provider.counts.creates,1);
+});
+test('return to Daily Briefing exposes only exact already-authorized operation for status check',async()=>{
+ const f=fixture({uncertain:true}),id=await start(f);await arm(f,id);
+ const briefing=()=>f.run(c=>require('../lib/routes/intelligent-crm.js').injectBriefing('<h3>Your Daily Briefing</h3>',{},c,'nonce'));
+ assert.doesNotMatch(await briefing(),/data-confirm-status=/);assert.equal(f.provider.calls.length,0);
+ await authorize(f,id,await fields(f,id));const before=f.provider.calls.length;
+ assert.match(await briefing(),new RegExp('data-confirm-path="/crm/visit/'+id+'"'));
+ assert.equal(f.provider.calls.length,before);
+ f.provider.confirm();await f.run(async({store})=>step(store,await store.load(id),'confirm-status'));
+ assert.doesNotMatch(await briefing(),/data-confirm-status=/);assert.equal(f.provider.counts.sends,1);
+});
