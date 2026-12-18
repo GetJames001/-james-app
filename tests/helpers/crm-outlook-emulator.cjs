@@ -4,7 +4,7 @@
 const assert=require('node:assert/strict');
 const {openComposeContext}=require('../../lib/routes/outlook-compose.js');
 const {personalMailbox}=require('../../lib/microsoft/compose.js');
-function outlookEmulator({uncertain=false,badAttachment=false,mutateBody=false,wrongScope=false,lostPrepare=false}={}){
+function outlookEmulator({uncertain=false,badAttachment=false,mutateBody=false,wrongScope=false,lostPrepare=false,allowSelf=false,onProviderCall=()=>{}}={}){
  const rows=new Map(),drafts=new Map(),calls=[],counts={creates:0,sends:0},state={confirmed:!uncertain};
  async function command(cmd,...args){
   if(cmd==='GET')return args[0]==='microsoft:personal:refresh_token'?'fictional-refresh':rows.get(args[0])??null;
@@ -21,11 +21,12 @@ function outlookEmulator({uncertain=false,badAttachment=false,mutateBody=false,w
  async function request(url,options){
   const u=new URL(url),m=options.method||'GET';
   calls.push({host:u.hostname,path:u.pathname,method:m});
+  await onProviderCall(u,m);
   if(u.hostname==='login.microsoftonline.com')return response({access_token:'fictional-access',scope:wrongScope?'User.Read Mail.ReadWrite':'User.Read Mail.ReadWrite Mail.Send'});
   assert.equal(u.hostname,'graph.microsoft.com');assert.equal(options.headers.Authorization,'Bearer fictional-access');
   if(u.pathname==='/v1.0/me')return response({mail:personalMailbox});
   if(u.pathname==='/v1.0/me/messages'&&m==='POST'){
-   const data=JSON.parse(options.body);assert.match(data.toRecipients[0].emailAddress.address,/\.invalid$/);
+   const data=JSON.parse(options.body);if(allowSelf)assert.equal(data.toRecipients[0].emailAddress.address,personalMailbox);else assert.match(data.toRecipients[0].emailAddress.address,/\.invalid$/);
    const id='qa-draft-'+(++counts.creates);
    drafts.set(id,{...data,id,isDraft:true,changeKey:'ck-'+id,from:{emailAddress:{address:personalMailbox}},sender:{emailAddress:{address:personalMailbox}},ccRecipients:[],bccRecipients:[],files:[]});
    if(lostPrepare)throw Error('lost provider draft response');

@@ -14,7 +14,7 @@ function response(){return {code:200,headers:{},body:null,status(n){this.code=n;
 function page(e=env,req={}){
  const res=response();createPage(e)({method:'GET',headers:{host},...req},res);return res;
 }
-test('dedicated login is exact branch only; unauthenticated GET private, existing session goes only to controlled page',()=>{
+test('dedicated login is exact branch only; unauthenticated GET private, existing session goes only to private Daily Briefing',()=>{
  for(const e of [{...env,VERCEL_ENV:'production'},{...env,VERCEL_GIT_COMMIT_REF:'main'},{...env,VERCEL_GIT_COMMIT_REF:undefined},{...env,JAMES_CRM_CONTROLLED_EMAIL_TEST:undefined},{...env,JAMES_CRM_OFFLINE_FIXTURE:'1'}])assert.equal(page(e).code,404);
  assert.equal(page(env,{headers:{host:'other.example.invalid'}}).code,403);
  const r=page();assert.equal(r.code,200);assert.match(r.headers['Cache-Control'],/no-store/);assert.equal(r.headers['Referrer-Policy'],'same-origin');assert.match(r.headers['Content-Security-Policy'],/default-src 'none'/);assert.match(r.headers['Content-Security-Policy'],/connect-src 'self'/);assert.match(r.headers['Content-Security-Policy'],/frame-ancestors 'none'/);assert.match(r.headers['Content-Security-Policy'],/form-action 'none'/);
@@ -24,7 +24,7 @@ test('dedicated login is exact branch only; unauthenticated GET private, existin
  assert.equal(page(env,{method:'HEAD'}).body,null);
  assert.equal(page(env,{method:'POST'}).code,405);
  const signed=page(env,{headers:{host,cookie:cookie()},query:{review:'f'.repeat(64),redirect:'https://wrong.example.invalid'}});
- assert.equal(signed.code,302);assert.equal(signed.headers.Location,'/crm/email-test-live');
+ assert.equal(signed.code,302);assert.equal(signed.headers.Location,'/');
 });
 function browser(answers){
  const script=page().body.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1];
@@ -42,7 +42,7 @@ test('no request until explicit login; successful existing auth and cookie-sessi
  assert.equal(b.requests[0].method,'POST');assert.deepEqual(JSON.parse(b.requests[0].body),{email:identity,password:'just-a-fake-password'});
  assert.equal(b.requests[1].method,'GET');
  for(const req of b.requests){assert.equal(req.credentials,'same-origin');assert.equal(req.cache,'no-store');}
- assert.equal(b.elements.password.value,'');assert.deepEqual(b.redirects,['/crm/email-test-live']);
+ assert.equal(b.elements.password.value,'');assert.deepEqual(b.redirects,['/']);
 });
 test('failed credentials, malformed success and missing session do not redirect or invoke provider',async()=>{
  for(const replies of [[{ok:false,json:{ok:false}}],[{ok:true,json:{ok:false}}],[{ok:true,json:{ok:true}},{ok:false,json:{ok:false}}],[{ok:true,json:{ok:true}},{ok:true,json:{ok:false}}]]){
