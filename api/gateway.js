@@ -84,13 +84,13 @@ module.exports = async function handler(req, res) {
   // Leave the working and production builds unchanged. No change to owner authentication.
   const controlledGate=require("../lib/routes/crm-email-preview-gate.js");
   if(controlledGate.misconfigured())return res.status(404).json({ok:false,error:"NOT_FOUND"});
-  if(controlledGate.isolated()){
-    if(route===""||route==="index.html"){
-      if(!["GET","HEAD"].includes(req.method))return res.status(405).end();
-      res.setHeader("Location","/crm/email-test-live");return res.status(302).end();
-    }
+  if(process.env.VERCEL_GIT_COMMIT_REF===controlledGate.branch){
+    const hosted=require("../lib/intelligent-crm/hosted-workflow.cjs");
+    if(!hosted.allowedHost(req))return res.status(404).json({ok:false,error:"NOT_FOUND"});
+    const workflow=require("../lib/routes/crm-hosted-workflow.js");
+    if(workflow.paths(route))return workflow.handler(req,res,route);
     if(route==="login"||route==="login.html")return require("../lib/routes/crm-email-preview-login.js")(req,res);
-    if(!controlledGate.allowed(route,loginPage))return res.status(404).json({ok:false,error:"NOT_FOUND"});
+    if(!["api/auth/login","api/auth/logout","api/auth/session"].includes(route))return res.status(404).json({ok:false,error:"NOT_FOUND"});
   }
   if(route==="crm/email-test-live")return require("../lib/routes/crm-email-live-page.js")(req,res);
 
